@@ -336,7 +336,7 @@ class TourTest {
         reach("Adult channels", down); press(ok); pause(); shot("114-pin"); expectFocus("5"); press(ok, ok, ok, ok); pause(); expect("Type it again"); press(ok, ok, ok, up, ok); pause(); expect("didn't match"); shot("115-pin-wrong"); assertFalse(lib.prefs.adult)
         press(down, ok, ok, ok, ok); pause(); assertTrue(lib.prefs.adult); until("sorted again") { lib.sync == null }
         reach("Dial ", down); pause(); shot("116-settings-end"); reach("Sign out", up); press(ok); pause(); shot("117-sign-out"); expectFocus("Cancel"); press(ok); pause()
-        reach("Countries", up); press(ok); until("countries") { onScreen("Which channels") && "Save" in focus() }; shot("118-countries-again"); press(back); pause(); expectFocus("Countries")
+        reach("Countries", up); provider.lag = 1500; press(ok); pause(); assertTrue("focus stays on the page while the list is read: ${focus()}", "Reading your provider" in focus()); provider.lag = 0; until("countries") { onScreen("Which channels") && "Save" in focus() }; shot("118-countries-again"); press(back); pause(); expectFocus("Countries")
         press(back); pause(); assertEquals("Back from any page goes Home first", Tab.HOME, ui.tab)
         tab(Tab.SETTINGS); reach("Sign out", down); press(ok, down, ok); until("signed out") { lib.api == null }; pause(700); shot("119-signed-out"); expectFocus("Server address"); assertNull(lib.prefs.login); assertTrue(lib.channels.isEmpty())
     }

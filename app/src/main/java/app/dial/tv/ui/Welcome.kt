@@ -156,6 +156,7 @@ fun Countries(first: Boolean, done: () -> Unit) {
     val go = remember { FocusRequester() }; val retry = remember { FocusRequester() }
     LaunchedEffect(tries) {
         problem = null
+        launch { go.grab() }
         try {
             val found = lib.countries()
             if (picked.isEmpty()) picked += lib.prefs.places.ifEmpty { Places.suggested() }.filter { p -> found.any { it.code == p } }.ifEmpty { found.take(1).map { it.code } }
@@ -171,7 +172,7 @@ fun Countries(first: Boolean, done: () -> Unit) {
         if (first && "CA" in picked && lib.prefs.region == null) lib.prefs.region = Region.of()
         lib.prefs.places = picked.toList()
         scope.launch {
-            try { lib.refresh { done() } } catch (e: ProviderError) { saving = false; if (first) lib.prefs.places = emptyList(); problem = e.say }
+            try { lib.refresh { done() } } catch (e: ProviderError) { saving = false; if (first) lib.prefs.places = emptyList(); problem = e.say; retry.grab() }
         }
     }
     Column(Modifier.fillMaxSize().padding(start = if (first) 84.dp else 20.dp, end = if (first) 84.dp else edgeX, top = 40.dp)) {
@@ -185,14 +186,14 @@ fun Countries(first: Boolean, done: () -> Unit) {
         }
         Spacer(Modifier.height(20.dp))
         if (problem != null) { Txt(problem!!, style = Type.body, color = Color(0xFFFF9A85), lines = 3); Spacer(Modifier.height(14.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Btn("Try again", { if (all == null) tries++ else save() }, icon = Icons2.Restart, focus = retry); if (first) Btn("Use different details", { ui.scope.launch { lib.signOut() } }) } }
-        else if (list == null) Busy("Reading your provider's list…")
         else {
+            // One button from the start: with nothing to hold the focus while the list is read, it would fall to the side menu.
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Btn(if (saving) lib.sync?.say ?: "Sorting your channels…" else if (first) "Start watching" else "Save", ::save, icon = Icons2.Check, focus = go, busy = saving)
-                Txt(picked.joinToString(", ") { p -> list.firstOrNull { it.code == p }?.name ?: p }, style = Type.body, color = Ink.soft)
+                Btn(if (list == null) "Reading your provider's list…" else if (saving) lib.sync?.say ?: "Sorting your channels…" else if (first) "Start watching" else "Save", ::save, icon = Icons2.Check, focus = go, busy = saving || list == null)
+                if (list != null) Txt(picked.joinToString(", ") { p -> list.firstOrNull { it.code == p }?.name ?: p }, style = Type.body, color = Ink.soft)
             }
             Spacer(Modifier.height(18.dp))
-            LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().fillMaxHeight().focusGroup(), contentPadding = PaddingValues(bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (list != null) LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().fillMaxHeight().focusGroup(), contentPadding = PaddingValues(bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(list, { _, p -> p.code }) { _, p ->
                     val at = picked.indexOf(p.code)
                     Pressable({ if (at >= 0) picked.remove(p.code) else picked.add(p.code) }, Modifier.fillMaxWidth().height(62.dp).then(if (at >= 0) Modifier.border(1.5.dp, Ink.live, round) else Modifier), rest = Ink.sheet, chosen = at >= 0) { focused ->
