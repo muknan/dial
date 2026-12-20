@@ -1,0 +1,3 @@
+-keep class androidx.media3.decoder.ffmpeg.** { *; }
+-dontwarn org.slf4j.**
+-dontwarn okhttp3.internal.platform.**

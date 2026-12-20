@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Dial</string>
+    <color name="ink">#0C0E12</color>
+    <style name="Theme.Dial" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+    </style>
+</resources>
