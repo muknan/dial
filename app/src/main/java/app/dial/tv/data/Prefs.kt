@@ -86,6 +86,11 @@ class Prefs(context: Context, private val vault: Vault = KeystoreVault) {
     var replayMarks: Map<Int, Long>
         get() = replayMarksText.split(',').mapNotNull { x -> x.split('@').takeIf { it.size == 2 }?.let { (it[0].toIntOrNull() ?: return@mapNotNull null) to (it[1].toLongOrNull() ?: return@mapNotNull null) } }.toMap()
         set(v) { replayMarksText = v.entries.joinToString(",") { "${it.key}@${it.value}" } }
+    private var placeCountsText by text("placeCounts", "")
+    /** How many entries the provider has per country, from the last time its list was read. */
+    var placeCounts: Map<String, Int>
+        get() = placeCountsText.split(',').mapNotNull { x -> x.split('=').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap()
+        set(v) { placeCountsText = v.entries.joinToString(",") { "${it.key}=${it.value}" } }
     var largeText by bool("largeText", false)
     var webPictures by bool("webPictures", true)
     var onTvHome by bool("onTvHome", true)

@@ -20,9 +20,9 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
         13 to "|CA| ✪ QUEBEC SPORT", 14 to "|US| ✪ BOX OFFICE 24/7", 15 to "|CA| ✪ PRIME TV 60 FPS", 16 to "|US| ✪ LOCAL - ABC",
     )
     val channels = CopyOnWriteArrayList<Ch>()
-    private val vodCats = linkedMapOf(
+    val vodCats = linkedMapOf(
         101 to "|EN| ✪ New Releases", 102 to "|EN| ✪ ACTION", 103 to "|EN| ✪ COMEDY", 104 to "✪ ORIGINAL NETFLIX 4K  MULTI", 105 to "|EN| ✪ KIDS", 106 to "|EN| ✪ KIDS 4K",
-        107 to "|FR| ✪ ACTION", 108 to "|EN| ✪ CHRISTMAS", 109 to "|EN| ✪ MOVIES 2025", 110 to "XXX | ✪ FOR ADULTS Classic",
+        107 to "|FR| ✪ ACTION", 108 to "|EN| ✪ CHRISTMAS", 109 to "|EN| ✪ MOVIES 2025", 111 to "✪ TURKISH MOVIES", 112 to "|EN| ✪ NEW RELEASE", 110 to "XXX | ✪ FOR ADULTS Classic",
     )
     private val showCats = linkedMapOf(201 to "|EN| ✪ SERIES", 202 to "|EN| ✪ NETFLIX", 203 to "|EN| ✪ COMEDY")
 
@@ -61,7 +61,8 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
         "EN - Little Fox Big Moon (2025) 4K" to listOf(106), "EN - Little Fox Big Moon (2025)" to listOf(105), "EN - Night Ferry (2022)" to listOf(102), "EN - Second Breakfast (2021)" to listOf(103),
         "EN - The Quiet Orchard (2026)" to listOf(101), "EN - Meridian (2026)" to listOf(101, 104), "EN - Copper Sky (2025)" to listOf(101, 102), "EN - Kitchen Party (2024)" to listOf(103), "EN - Wintering (2025)" to listOf(101, 103),
         "EN - The Salt Road and Other Very Long Journeys Home (2025)" to listOf(101), "FR - Le Film (2020)" to listOf(107), "XXX Clip" to listOf(110),
-    ) + (1..60).map { "EN - Northern Story $it (${1990 + it % 35})" to listOf(if (it % 2 == 0) 102 else 103) }
+    ) + (1..60).map { "EN - Northern Story $it (${1990 + it % 35})" to listOf(if (it % 2 == 0) 102 else 103) } +
+        listOf("EN - Unité 9 (2019)" to listOf(102), "EN - Quai Nord (2018)" to listOf(112), "Uzak Deniz (2026) esub" to listOf(111))
     private val shows = listOf("EN - Lobster Season (2024)" to listOf(201, 202), "EN - The Antigonish Files (2025)" to listOf(201), "EN - Two Doors Down (2023)" to listOf(203), "EN - Glasshouse (2022) 4K" to listOf(202)) + (1..20).map { "EN - Series Number $it (2020)" to listOf(201) }
     fun posterUrl(i: Int) = "http://pictures.test/poster/$i.png"
 
@@ -72,7 +73,7 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
         // Real panels mix numbers, strings and nulls for the same field.
         """{"num":${i + 1},"name":${j(c.name)},"stream_type":"live","stream_id":${if (i % 3 == 0) "\"${c.id}\"" else "${c.id}"},"stream_icon":${if (c.epg.isEmpty()) "null" else j("http://pictures.test/logo/${c.epg}.png")},"epg_channel_id":${if (c.epg.isEmpty()) "null" else j(c.epg)},"added":"1700000000","category_id":"${c.cat}","category_ids":[${c.cat}],"tv_archive":${if (c.archive > 0) 1 else 0},"tv_archive_duration":"${c.archive}","direct_source":""}"""
     }.joinToString(",", "[", "]")
-    private fun vod() = movies.mapIndexed { i, (n, c) -> """{"num":${i + 1},"name":${j(n)},"stream_type":"movie","stream_id":${5000 + i},"stream_icon":${j(posterUrl(i))},"rating":"${6 + i % 4}.${i % 10}","added":"${1_790_000_000L - i * 1000}","category_id":"${c[0]}","category_ids":[${c.joinToString(",")}],"container_extension":"mkv"}""" }.joinToString(",", "[", "]")
+    private fun vod() = movies.mapIndexed { i, (n, c) -> """{"num":${i + 1},"name":${j(n)},"stream_type":"movie","stream_id":${5000 + i},"stream_icon":${j(posterUrl(i))},"rating":"${6 + i % 4}.${i % 10}","added":"${if (111 in c) 1_790_500_000L else 1_790_000_000L - i * 1000}","category_id":"${c[0]}","category_ids":[${c.joinToString(",")}],"container_extension":"mkv"}""" }.joinToString(",", "[", "]")
     private fun series() = shows.mapIndexed { i, (n, c) -> """{"num":${i + 1},"name":${j(n)},"series_id":${7000 + i},"cover":${j(posterUrl(100 + i))},"plot":"Three generations of one family keep a wharf, a secret and a very old boat afloat.","cast":"Invented Person, Someone Else","genre":"Drama","releaseDate":"2024-01-01","rating":"8.1","last_modified":"${1_790_000_000L - i * 1000}","backdrop_path":[${j(posterUrl(200 + i))}],"category_id":"${c[0]}","category_ids":[${c.joinToString(",")}]}""" }.joinToString(",", "[", "]")
     private fun seriesInfo() = """{"seasons":[],"info":{"plot":"Three generations of one family keep a wharf, a secret and a very old boat afloat.","cast":"Invented Person, Someone Else","genre":"Drama","releaseDate":"2024-01-01","rating":"8.1","backdrop_path":[],"cover":${j(posterUrl(100))}},"episodes":{${(1..2).joinToString(",") { s -> "\"$s\":" + (1..8).joinToString(",", "[", "]") { e -> """{"id":"${9000 + s * 100 + e}","episode_num":$e,"title":"Lobster Season - S0${s}E0$e - ${listOf("Setting Day", "Cold Snap", "The Wharf Meeting", "Fog", "Hauling Back", "Bait Money", "Storm Watch", "Landing Day")[e - 1]}","container_extension":"mkv","season":$s,"info":{"duration_secs":2640,"plot":"The boats go out before dawn and not everyone agrees on where to set.","movie_image":${j(posterUrl(300 + e))}}}""" } }}}}"""
     private fun movieInfo() = """{"info":{"plot":"A ferry captain finds a light on the water that shouldn't be there, and follows it further than the charts go.","cast":"Invented Person, Someone Else, Another Name","director":"A Director","genre":"Drama, Mystery","backdrop_path":[${j(posterUrl(400))}],"duration_secs":6840,"rating":"7.8","releasedate":"2026-03-01","youtube_trailer":"abcdefghijk"},"movie_data":{"stream_id":5000}}"""

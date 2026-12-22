@@ -145,7 +145,8 @@ class NamesTest {
 
     @Test fun `titles lose what a provider glued on`() {
         for ((raw, want) in listOf("EN - Violent Night 2 - 2026 CAM" to ("Violent Night 2" to 2026), "EN - Avengers : Doomsday (2026) CAM V2" to ("Avengers: Doomsday" to 2026), "EN - Primate -TS- 2026" to ("Primate" to 2026),
-            "EN - Dabbe - 2006 SUB" to ("Dabbe" to 2006), "AZ - Viduthalai: Part II (-2024)" to ("Viduthalai: Part II" to 2024), "EN - Cam (2018)" to ("Cam" to 2018))) assertEquals(raw, want, Names.title(raw).let { it.name to it.year })
+            "EN - Dabbe - 2006 SUB" to ("Dabbe" to 2006), "AZ - Viduthalai: Part II (-2024)" to ("Viduthalai: Part II" to 2024), "EN - Cam (2018)" to ("Cam" to 2018),
+            "Altı Üstü İstanbul esub" to ("Altı Üstü İstanbul" to 0), "Uzak Şehir ESUB (2024)" to ("Uzak Şehir" to 2024), "Uzak Deniz (2026) esub" to ("Uzak Deniz" to 2026))) assertEquals(raw, want, Names.title(raw).let { it.name to it.year })
         assertTrue(Names.filmedInCinema("EN - Violent Night 2 - 2026 CAM")); assertFalse(Names.filmedInCinema("EN - Cam (2018)")); assertFalse(Names.filmedInCinema("EN - Violent Night 2 - 2026"))
         for ((raw, want) in listOf("NRC - Occupation: Rainfall  (2021)" to ("Occupation: Rainfall" to 2021), "EN -4k If You Were the Last - 2024" to ("If You Were the Last" to 2024), "EN -4K EN -4K Rumble 4K (2021)" to ("Rumble" to 2021),
             "EN - Top Gun: Maverick - 2022_eng" to ("Top Gun: Maverick" to 2022), "Intimacy (2022)) NF" to ("Intimacy" to 2022), "AZ - Sonu.Ke.Titu.2018" to ("Sonu Ke Titu" to 2018), "CA - Christine.1983.1983.1080p.CRAV.WEB-DL.AAC2.0.H.264-NOGRP" to ("Christine" to 1983),

@@ -291,7 +291,7 @@ object Names {
     private val dayFirst = Regex("[\\s.]*(\\d{2})\\.(\\d{2})\\.((?:20)?\\d{2})\\.?$")
     private val yearFirst = Regex("[\\s.]*(20\\d{2})\\.(\\d{2})\\.(\\d{2})\\.?$")
     private val collection = Regex("\\s-\\s.*\\bCollection$")
-    private val subbed = Regex("(?:\\s-)?\\s+(?:SUB|SUBBED|DUBBED)$")
+    private val subbed = Regex("(?:\\s-)?\\s+(?:SUB|SUBBED|DUBBED|(?i:e-?subs?|msubs?))$")
     private val initials = Regex("(?:^|[ ,])(?:\\p{L}\\.){1,}\\p{L}$")
     private val ripped = Regex("^(.+?\\s(?:19|20)\\d{2})\\s(?:2160p|1080p|720p)\\b.*$")
     private val shoutedTail = Regex("(?<=[)\\]])\\s+[A-Z]{3,}(?: [A-Z]{3,})+$")

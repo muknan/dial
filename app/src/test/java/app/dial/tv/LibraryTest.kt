@@ -217,6 +217,15 @@ class LibraryTest {
         assertEquals(16, lib.api!!.show(7000).episodes.size)
     }
 
+    @Test fun `titles are found without accents, and other countries' films come last`() = runBlocking {
+        ready()
+        assertEquals("the letters on screen have no accents", listOf("Unité 9"), lib.db.findTitles(Kind.MOVIE, "unite 9").map { it.name })
+        assertEquals("Harbour Lights", lib.db.findTitles(Kind.MOVIE, "harbour light").single().name); assertEquals("The Long Tide", lib.db.findTitles(Kind.MOVIE, "the long").first().name)
+        val all = lib.db.titles(Kind.MOVIE, null, Sort.NEWEST, 500).map { it.name }
+        assertEquals("the newest film from a shelf for viewers elsewhere", "Uzak Deniz", all.last()); assertEquals("Harbour Lights", all.first())
+        assertEquals("New Release and New Releases are one shelf", 1, lib.movieShelves.count { it.name.startsWith("New Release") })
+    }
+
     @Test fun `favourites survive a rename, an empty answer keeps the list`() = runBlocking {
         ready()
         lib.toggleFav(named("Showcase")); delay(300)

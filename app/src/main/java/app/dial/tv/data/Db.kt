@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import app.dial.tv.core.Channel
+import app.dial.tv.core.Names
 import app.dial.tv.core.Parsed
 import app.dial.tv.core.Quality
 import app.dial.tv.core.Source
@@ -38,15 +39,16 @@ enum class Sort(val label: String, val sql: String) {
     AZ("A to Z", "sort"),
 }
 
-class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context, name, null, 2) {
+class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context, name, null, 3) {
     init { setWriteAheadLoggingEnabled(name != null) }
 
     override fun onCreate(d: SQLiteDatabase) = """
         CREATE TABLE channel(key TEXT PRIMARY KEY, name TEXT, place TEXT, topic TEXT, logo TEXT, epg TEXT, number INTEGER, slot TEXT, region INTEGER, starts INTEGER DEFAULT 0);
         CREATE TABLE source(stream INTEGER PRIMARY KEY, channel TEXT, raw TEXT, height INTEGER, fps INTEGER, flags INTEGER, epg TEXT, archive INTEGER);
         CREATE INDEX source_channel ON source(channel);
-        CREATE TABLE title(kind TEXT, key TEXT, name TEXT, sort TEXT, year INTEGER, poster TEXT, rating REAL, added INTEGER, height INTEGER, plot TEXT, genre TEXT, backdrop TEXT, credits TEXT, PRIMARY KEY(kind, key));
+        CREATE TABLE title(kind TEXT, key TEXT, name TEXT, sort TEXT, year INTEGER, poster TEXT, rating REAL, added INTEGER, height INTEGER, plot TEXT, genre TEXT, backdrop TEXT, credits TEXT, near INTEGER DEFAULT 1, PRIMARY KEY(kind, key));
         CREATE INDEX title_added ON title(kind, added);
+        CREATE INDEX title_near ON title(kind, near, added);
         CREATE INDEX title_sort ON title(kind, sort);
         CREATE TABLE title_source(kind TEXT, id INTEGER, key TEXT, ext TEXT, height INTEGER, fps INTEGER, flags INTEGER, place TEXT, raw TEXT, PRIMARY KEY(kind, id));
         CREATE INDEX title_source_key ON title_source(kind, key);
@@ -69,6 +71,7 @@ class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context
 
     override fun onUpgrade(d: SQLiteDatabase, from: Int, to: Int) {
         if (from < 2) for (x in listOf("ALTER TABLE channel ADD COLUMN starts INTEGER DEFAULT 0", "ALTER TABLE programme ADD COLUMN episode TEXT DEFAULT ''", "ALTER TABLE programme ADD COLUMN picture TEXT DEFAULT ''", "CREATE TABLE cover(name TEXT PRIMARY KEY, url TEXT, at INTEGER)")) d.execSQL(x)
+        if (from < 3) for (x in listOf("ALTER TABLE title ADD COLUMN near INTEGER DEFAULT 1", "CREATE INDEX title_near ON title(kind, near, added)")) d.execSQL(x)
     }
 
     private inline fun <T> Cursor.all(row: (Cursor) -> T): List<T> = use { val out = ArrayList<T>(count); while (moveToNext()) out += row(this); out }
@@ -153,10 +156,11 @@ class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context
 
     class Found(val parsed: Parsed, val raw: RawTitle, val place: String, val shelves: List<String>)
 
-    fun replaceTitles(kind: Kind, shelves: List<Shelf>, found: Collection<List<Found>>) = tx {
+    /** [far] are the shelves meant for viewers in other countries: a title found only there comes after the rest. */
+    fun replaceTitles(kind: Kind, shelves: List<Shelf>, found: Collection<List<Found>>, far: Set<String> = emptySet()) = tx {
         val k = kind.name
         for (t in listOf("title", "title_source", "shelf", "shelf_title")) delete(t, "kind=?", arrayOf(k))
-        val t = compileStatement("INSERT OR REPLACE INTO title VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        val t = compileStatement("INSERT OR REPLACE INTO title VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         val s = compileStatement("INSERT OR REPLACE INTO title_source VALUES(?,?,?,?,?,?,?,?,?)")
         val st = compileStatement("INSERT OR IGNORE INTO shelf_title VALUES(?,?,?)")
         for (copies in found) {
@@ -165,7 +169,7 @@ class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context
             fun pick(f: (RawTitle) -> String) = copies.firstNotNullOfOrNull { f(it.raw).takeIf(String::isNotBlank) }.orEmpty()
             val sort = lead.parsed.name.lowercase().removePrefix("the ").removePrefix("a ").trimStart { !it.isLetterOrDigit() }
             t.bindAllArgsAsStrings(arrayOf(k, key, lead.parsed.name, sort, "${copies.maxOf { it.parsed.year }}", pick { it.poster }, "${copies.maxOf { it.raw.rating }}", "${copies.maxOf { it.raw.added }}",
-                "${copies.maxOf { it.parsed.quality.height }}", pick { it.plot }, pick { it.genre }, pick { it.backdrop }, pick { it.cast }))
+                "${copies.maxOf { it.parsed.quality.height }}", pick { it.plot }, pick { it.genre }, pick { it.backdrop }, pick { it.cast }, if (copies.all { c -> c.shelves.isNotEmpty() && c.shelves.all(far::contains) }) "0" else "1"))
             t.executeInsert()
             for (c in copies) {
                 s.bindAllArgsAsStrings(arrayOf(k, "${c.raw.id}", key, c.raw.ext, "${c.parsed.quality.height}", "${c.parsed.quality.fps}", "${flags(c.parsed.quality)}", c.place, c.raw.name))
@@ -185,7 +189,7 @@ class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context
 
     fun shelves(kind: Kind): List<Shelf> = q("SELECT id,name,place,count FROM shelf WHERE kind=? AND count>0 ORDER BY pos", kind.name).all { Shelf(it.getString(0), it.getString(1), it.getString(2), it.getInt(3)) }
     fun titles(kind: Kind, shelf: String?, sort: Sort, limit: Int, offset: Int = 0): List<Title> =
-        if (shelf == null) q("SELECT $cols FROM title t WHERE kind=? ORDER BY ${sort.sql} LIMIT $limit OFFSET $offset", kind.name).all(::title)
+        if (shelf == null) q("SELECT $cols FROM title t WHERE kind=? ORDER BY ${if (sort == Sort.AZ) "" else "near DESC, "}${sort.sql} LIMIT $limit OFFSET $offset", kind.name).all(::title)
         else q("SELECT $cols FROM shelf_title s JOIN title t ON t.kind=s.kind AND t.key=s.key WHERE s.kind=? AND s.shelf=? ORDER BY ${sort.sql} LIMIT $limit OFFSET $offset", kind.name, shelf).all(::title)
     fun count(kind: Kind): Int = q("SELECT COUNT(*) FROM title WHERE kind=?", kind.name).use { it.moveToFirst(); it.getInt(0) }
     fun title(kind: Kind, key: String): Title? = q("SELECT $cols FROM title t WHERE kind=? AND key=?", kind.name, key).all(::title).firstOrNull()
@@ -197,12 +201,14 @@ class Db(context: Context, name: String? = "dial.db") : SQLiteOpenHelper(context
         "SELECT $cols, COUNT(*) n FROM shelf_title a JOIN shelf_title b ON b.kind=a.kind AND b.shelf=a.shelf AND b.key<>a.key JOIN title t ON t.kind=b.kind AND t.key=b.key " +
             "WHERE a.kind=? AND a.key=? AND a.shelf IN (SELECT id FROM shelf WHERE kind=a.kind AND count<4000) GROUP BY b.key ORDER BY n DESC, ABS(t.year-${t.year}), t.rating DESC LIMIT 20", t.kind.name, t.key).all(::title)
 
-    /** Titles with every word typed, those starting with it first. */
+    /** Titles with every word typed, those starting with it first. The letters on screen have no accents, so names are also compared without theirs. */
     fun findTitles(kind: Kind, text: String, limit: Int = 60): List<Title> {
         val words = text.lowercase().split(' ').filter { it.isNotBlank() }.take(6).ifEmpty { return emptyList() }
-        val where = words.joinToString(" AND ") { "t.name LIKE ? ESCAPE '\\'" }
-        val args = listOf(kind.name) + words.map { "%${like(it)}%" } + "${like(text.lowercase().trim())}%"
-        return q("SELECT $cols FROM title t WHERE kind=? AND $where ORDER BY (t.sort LIKE ? ESCAPE '\\') DESC, rating DESC LIMIT $limit", *args.toTypedArray()).all(::title)
+        val plain = words.map(Names::fold)
+        // A key ends in the year, so a number typed alone is only looked for in the name.
+        val where = plain.joinToString(" AND ") { if (it.any(Char::isLetter)) "(t.name LIKE ? ESCAPE '\\' OR t.key LIKE ?)" else "t.name LIKE ? ESCAPE '\\'" }
+        val args = listOf(kind.name) + words.zip(plain).flatMap { (w, p) -> listOfNotNull("%${like(w)}%", "%$p%".takeIf { p.any(Char::isLetter) }) } + "${like(text.lowercase().trim().removePrefix("the "))}%" + "${Names.fold(text)}%"
+        return q("SELECT $cols FROM title t WHERE kind=? AND $where ORDER BY (t.sort LIKE ? ESCAPE '\\' OR t.key LIKE ?) DESC, near DESC, rating DESC LIMIT $limit", *args.toTypedArray()).all(::title)
     }
     private fun like(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 

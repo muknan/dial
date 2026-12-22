@@ -214,7 +214,7 @@ fun SettingsPage() {
         add(Setting("out", "Sign out", "", "Removes the sign-in, favourites and history from this TV.") { ui.ask(Panel("Sign out?", "The sign-in, favourites, history and lists are removed from this TV. This can't be undone.", listOf(Choice("Cancel") {}, Choice("Sign out", danger = true) { ui.play.stop(); ui.scope.launch { lib.signOut(); ui.go(Tab.HOME) } }))) })
         add(Setting("about", "Dial ${BuildConfig.VERSION_NAME}", "", "Plays the service you already have. It has no channels of its own.") { ui.say("You're on version ${BuildConfig.VERSION_NAME}.") })
     }
-    val focus = remember { FocusRequester() }; var at by remember { mutableStateOf(ui.spot["settings"] ?: all[0].id) }; val state = rememberLazyListState()
+    val focus = remember { FocusRequester() }; var at by remember { mutableStateOf(ui.spot["settings"] ?: "") }; if (all.none { it.id == at }) at = all[0].id; val state = rememberLazyListState()
     LaunchedEffect(refocus) { if (ui.panel == null) { state.show(all.indexOfFirst { it.id == at }); focus.grab() } }
     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = edgeX, top = edgeY)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Settings", style = Type.display); StatusLine() }

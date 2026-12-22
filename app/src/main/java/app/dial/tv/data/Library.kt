@@ -45,7 +45,7 @@ private const val HOUR = 3600_000L
 private const val WEEK = 168 * HOUR
 private const val BATCH = 2000
 /** Goes up when an update reads the lists in a new way, so they're fetched again at once instead of half a day later. */
-private const val LISTS = 9
+private const val LISTS = 10
 
 /** Everything the screens show. Lives as long as the app; reads are Compose state, writes go to the database too. */
 class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, private val scope: CoroutineScope, picturesFrom: String = "", val clock: () -> Long = System::currentTimeMillis) {
@@ -177,6 +177,18 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     private var rawCategories: Map<String, Parsed> = emptyMap()
     private var rawChannels: List<RawChannel> = emptyList()
 
+    private fun tally(list: List<RawChannel>, cats: Map<String, Parsed>): Map<String, Int> {
+        val n = HashMap<String, Int>()
+        for (r in list) if (!Names.isDivider(r.name)) n.merge(Merge.livePlace(cats[r.categoryId]?.place ?: Names.splitTag(r.name).first), 1, Int::plus)
+        return n
+    }
+    private fun counted(n: Map<String, Int>) = n.filterKeys { it != Places.ADULT }
+        .map { PlaceCount(it.key, if (it.key == Places.ANY) "Everything else" else Places.named(it.key), it.value) }.sortedByDescending { it.channels }
+    /** The countries as of the last refresh; empty when the list has never been counted. */
+    fun knownCountries(): List<PlaceCount> = counted(prefs.placeCounts)
+    /** The list read for the country question is only worth reusing right away. */
+    fun dropList() { rawChannels = emptyList(); rawCategories = emptyMap() }
+
     /** Looks through the whole list once and says which countries it has, biggest first. */
     suspend fun countries(): List<PlaceCount> {
         val x = api ?: return emptyList()
@@ -185,19 +197,15 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             val list = ArrayList<RawChannel>()
             x.channels { list += it }
             rawCategories = cats; rawChannels = list
-            val n = HashMap<String, Int>()
-            for (r in list) if (!Names.isDivider(r.name)) n.merge(Merge.livePlace(cats[r.categoryId]?.place ?: Names.splitTag(r.name).first), 1, Int::plus)
-            n.filterKeys { it != Places.ADULT }
-                .map { PlaceCount(it.key, if (it.key == Places.ANY) "Everything else" else Places.named(it.key), it.value) }
-                .sortedByDescending { it.channels }
-        }
+            tally(list, cats)
+        }.let { if (it.isNotEmpty()) prefs.placeCounts = it; counted(it) }
     }
 
     suspend fun signOut() {
         guideJob?.cancel()
         io { db.wipe() }
         prefs.clear()
-        api = null; rawChannels = emptyList(); rawCategories = emptyMap()
+        api = null; dropList()
         load()
     }
 
@@ -232,14 +240,17 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     private inline fun optional(block: () -> Unit) = try { block() } catch (e: ProviderError) { Log.w("Dial", "Part of the refresh failed: ${e.say}") }
 
     private suspend fun refreshLive(x: Xtream) {
+        var places = emptyMap<String, Int>()
         val merged = io {
             val cats = rawCategories.ifEmpty { x.categories(Kind.LIVE).associate { it.first to Names.category(it.second) } }
             val raw = rawChannels.ifEmpty { timed("Reading the channel list") { ArrayList<RawChannel>().also { l -> x.channels { l += it } } } }
-            rawCategories = emptyMap(); rawChannels = emptyList()
+            dropList()
+            places = tally(raw, cats)
             timed("Sorting ${raw.size} channels") { Merge.channels(raw.asSequence(), cats, prefs.places, prefs.region, prefs.adult, clock()) }
         }
         // An empty answer is a provider hiccup, not "you have no channels": keep what we had.
         if (merged.isEmpty() && channels.isNotEmpty()) throw ProviderError("Your provider sent an empty channel list, so the last one was kept.")
+        if (places.isNotEmpty()) prefs.placeCounts = places
         val fresh = io { timed("Saving ${merged.size} channels") { db.replaceChannels(merged) }; timed("Opening the channels") { db.channels() } }
         favs = io { db.favs(Kind.LIVE) }
         recents = io { db.recents() }
@@ -298,13 +309,13 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             val shelves = order.distinctBy(::shelfId).map { Shelf(shelfId(it), it.name, if (it.place == "EN") Places.ANY else it.place!!, 0) }
             val twice = shelves.groupBy { it.name }.filterValues { it.size > 1 }.keys
             val named = shelves.map { if (it.place != Places.ANY && (it.name in twice || it.name == "General")) it.copy(name = "${it.name} (${Places.named(it.place)})") else it }
-            timed("Saving ${found.size} titles") { db.replaceTitles(kind, named.sortedWith(compareBy({ shelfRank(it.name) }, { rank[it.place] ?: 99 })), found.values) }
+            timed("Saving ${found.size} titles") { db.replaceTitles(kind, named.sortedWith(compareBy({ shelfRank(it.name) }, { rank[it.place] ?: 99 })), found.values, named.filter { elsewhere.containsMatchIn(it.name) }.mapTo(HashSet()) { it.id }) }
         }
         loadShelves()
     }
 
-    /** English and "any language" copies of a shelf are one shelf. */
-    private fun shelfId(p: Parsed) = "${if (p.place == "EN") Places.ANY else p.place}:${p.key}"
+    /** English and "any language" copies of a shelf are one shelf, and so are "New Release" and "New Releases". */
+    private fun shelfId(p: Parsed) = "${if (p.place == "EN") Places.ANY else p.place}:${p.key.removeSuffix("s")}"
 
     private val yearIn = Regex("20\\d\\d")
     private val shelfGroups = listOf("new release|latest|box office", "christmas|xmas", "20\\d\\d", "netflix", "amazon|prime", "disney", "apple", "hbo|\\bmax\\b|crave", "hulu|paramount|peacock",

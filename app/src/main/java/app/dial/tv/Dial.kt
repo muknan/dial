@@ -80,10 +80,10 @@ open class DialApp : Application(), SingletonImageLoader.Factory {
 
     open fun homeAddress(): String? = PhoneSetup.homeAddress()
 
-    /** The moving picture with its captions. */
+    /** The moving picture with its captions, which move up by [lift] pixels while the player's bar is under them. */
     @OptIn(UnstableApi::class)
     @Composable
-    open fun Picture(engine: Engine, modifier: Modifier) = AndroidView({ c ->
+    open fun Picture(engine: Engine, modifier: Modifier, lift: Int) = AndroidView({ c ->
         FrameLayout(c).apply {
             val fill = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             val surface = SurfaceView(c); val words = SubtitleView(c)
@@ -92,7 +92,10 @@ open class DialApp : Application(), SingletonImageLoader.Factory {
             addView(surface, fill); addView(words, fill); (engine as ExoEngine).attach(surface, words)
             isFocusable = false; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
-    }, modifier)
+    }, modifier) { v ->
+        val words = v.getChildAt(1); val own = words.height * SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+        words.animate().translationY(-(lift - own).coerceAtLeast(0f)).setDuration(150)
+    }
 
     override fun newImageLoader(context: Context): ImageLoader {
         // Logos often sit on slow or dead servers: keep them from crowding out everything else.
@@ -119,7 +122,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if (!ui.back()) { playback.stop(); finish() } }
         })
         setContent {
-            App(ui) { m -> app.Picture(engine, m) }
+            App(ui) { m -> app.Picture(engine, m, ui.bar) }
             val lib = app.library
             LaunchedEffect(lib.loaded, lib.favs, lib.prefs.packs, lib.prefs.packsOut, lib.continuing, lib.guideVersion, lib.prefs.onTvHome, lib.signedIn) { if (lib.loaded) { delay(3000); app.showOnTvHome() } }
             LaunchedEffect(app.library.prefs.captions) { (engine as? ExoEngine)?.preferences("en", app.library.prefs.captions) }
@@ -143,17 +146,24 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); follow(intent.data) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.data?.scheme == "dial") last = null; follow(intent.data) }
 
     private fun openLink(url: String) = runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
 
     /** Leaving the app frees the provider's one allowed stream; coming back picks the channel up again. */
     override fun onStop() {
-        super.onStop()
+        super.onStop(); leftAt = ui.lib.clock()
         resumeLive = playback.isLive && playback.fullScreen
         if (playback.isLive) { val c = playback.channel; playback.stop(); if (resumeLive) last = c } else if (playback.item != null && !playback.paused) playback.togglePause()
     }
     private var last: app.dial.tv.core.Channel? = null
-    override fun onStart() { super.onStart(); last?.let { playback.live(it); playback.full(true) }; last = null }
+    private var leftAt = 0L
+    private var returned = false
+    override fun onStart() {
+        super.onStart(); last?.let { playback.live(it); playback.full(true) }; last = null
+        if (leftAt > 0) { returned = true; ui.returned(ui.lib.clock() - leftAt) }
+    }
+    /** Android hands focus to the side menu when the window comes back; the page takes it again. */
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); if (has && returned) { returned = false; ui.refocus++ } }
     override fun onDestroy() { playback.stop(); engine.release(); super.onDestroy() }
 }

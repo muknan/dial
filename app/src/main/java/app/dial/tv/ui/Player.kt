@@ -1,6 +1,5 @@
 package app.dial.tv.ui
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -30,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +52,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,6 +123,8 @@ fun PlayerScreen() {
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> { if (down && first) over = Over.CONTROLS; return@onPreviewKeyEvent true }
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> if (live) { if (down && first && digits.length < 5) digits += (k - KeyEvent.KEYCODE_0); return@onPreviewKeyEvent true }
         }
+        // A channel that won't play is left the same way as any other.
+        if (failed && live && over != Over.LIST && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (down) { over = Over.BAR; ui.step(if (k == KeyEvent.KEYCODE_DPAD_UP) 1 else -1) }; return@onPreviewKeyEvent true }
         if (over == Over.CONTROLS || over == Over.LIST || failed) return@onPreviewKeyEvent false
         when (k) {
             KeyEvent.KEYCODE_DPAD_UP -> { if (down) if (live) { over = Over.BAR; ui.step(1) } else over = Over.CONTROLS; true }
@@ -142,8 +146,12 @@ fun PlayerScreen() {
     }) {
         Box(Modifier.size(1.dp).focusRequester(stage).focusable())
         if (play.status == Status.OPENING || play.status == Status.WAITING) Box(Modifier.align(Alignment.Center)) { Busy(if (play.status == Status.OPENING) "Opening…" else "Catching up…", Modifier.clip(round).background(Color(0xB3000000)).padding(horizontal = 18.dp, vertical = 12.dp)) }
-        AnimatedVisibility(over == Over.BAR || over == Over.CONTROLS || failed, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(130)), exit = fadeOut(tween(220))) {
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .15f to Color(0x380C0E12), .35f to Color(0xA80C0E12), .6f to Color(0xDB0C0E12), 1f to Color(0xF50C0E12))).padding(start = edgeX, end = edgeX, top = 90.dp, bottom = edgeY)) {
+        val shown = over == Over.BAR || over == Over.CONTROLS || failed; var tall by remember { mutableIntStateOf(0) }
+        val fade = with(LocalDensity.current) { 78.dp.roundToPx() }
+        LaunchedEffect(shown, tall) { ui.bar = if (shown) (tall - fade).coerceAtLeast(0) else 0 }
+        LeaveEffect { ui.bar = 0 }
+        AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(130)), exit = fadeOut(tween(220))) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { tall = it.height }.background(Brush.verticalGradient(0f to Color.Transparent, .15f to Color(0x380C0E12), .35f to Color(0xA80C0E12), .6f to Color(0xDB0C0E12), 1f to Color(0xF50C0E12))).padding(start = edgeX, end = edgeX, top = 90.dp, bottom = edgeY)) {
                 if (failed) { Txt(play.problem.orEmpty(), Modifier.width(620.dp).padding(bottom = 14.dp), Type.title, lines = 3) }
                 if (live) LiveBar(play.channel) else VodBar(seekTo)
                 if (over == Over.CONTROLS || failed) { Spacer(Modifier.height(18.dp)); Controls(controls, failed, stats, { stats = it }) { over = Over.LIST } }
@@ -200,7 +208,7 @@ private fun VodBar(seekTo: Long) {
     Row(verticalAlignment = Alignment.Bottom) {
         if (poster.isNotEmpty()) { Art(poster, title, Modifier.size(64.dp, 96.dp).clip(RoundedCornerShape(8.dp)), titled = false); Spacer(Modifier.width(18.dp)) }
         Column(Modifier.weight(1f)) { Txt(title, style = Type.title); Txt(under, Modifier.padding(top = 2.dp), Type.body, Ink.soft) }
-        Column(horizontalAlignment = Alignment.End) { if (play.duration > 0 && !part) Txt("Ends at ${clock(ui.lib.clock() + ((play.duration - play.position) / play.speed).toLong())}", style = Type.small, color = Ink.soft); Sleeping() }
+        Column(horizontalAlignment = Alignment.End) { Txt(clock(ui.lib.now), Modifier.padding(bottom = 2.dp), Type.number, size = 17.sp, weight = FontWeight.Medium); if (play.duration > 0 && !part) Txt("Ends at ${clock(ui.lib.clock() + ((play.duration - play.position) / play.speed).toLong())}", style = Type.small, color = Ink.soft); Sleeping() }
     }
     val pos = if (seekTo >= 0) seekTo else play.position
     Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {

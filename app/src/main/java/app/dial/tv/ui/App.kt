@@ -1,8 +1,8 @@
 package app.dial.tv.ui
 
-import androidx.compose.ui.unit.Density
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -60,14 +61,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dial.tv.data.Reminder
 import app.dial.tv.player.Fit
 import app.dial.tv.player.Status
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** Screens re-take focus when this changes: the thing that had it is gone (a hidden channel, a closed panel). */
 val LocalRefocus = androidx.compose.runtime.compositionLocalOf { 0 }
@@ -153,7 +155,7 @@ private fun Main() {
         Box(Modifier.fillMaxSize().padding(start = railWidth).focusGroup()) {
             val page = ui.pages.lastOrNull()
             if (page != null) key(page) { when (page) { is Page.Details -> Details(page.title); is Page.Wall -> Wall(page.kind, page.shelf); Page.Favourites -> PickFavourites(); Page.Remote -> RemoteGuide() } }
-            else key(ui.tab) {
+            else key(ui.tab, ui.visit) {
                 when (ui.tab) {
                     Tab.SEARCH -> SearchPage()
                     Tab.HOME -> HomePage()
@@ -165,6 +167,9 @@ private fun Main() {
                 }
             }
         }
+        // The page steps back while the menu is open, so its words don't run into the menu's.
+        val dim by animateFloatAsState(if (ui.menu) 1f else 0f, tween(160), label = "dim")
+        Box(Modifier.fillMaxSize().drawBehind { if (dim > 0f) drawRect(Brush.horizontalGradient(0f to Ink.page, .2f to Ink.page, .42f to Ink.page.copy(alpha = .86f), 1f to Ink.page.copy(alpha = .62f)), alpha = dim) })
         Rail(Modifier.align(Alignment.CenterStart))
     }
 }
@@ -172,13 +177,14 @@ private fun Main() {
 @Composable
 private fun Rail(modifier: Modifier) {
     val ui = LocalUi.current; val lib = ui.lib
-    var open by remember { mutableStateOf(false) }
+    val open = ui.menu
+    LeaveEffect { ui.menu = false }
     val width by animateDpAsState(if (open) 216.dp else railWidth, tween(160), label = "rail")
     val current = remember { FocusRequester() }
     val tabs = Tab.entries.filter { (it != Tab.MOVIES || lib.hasMovies) && (it != Tab.SHOWS || lib.hasShows) }
-    Box(modifier.fillMaxHeight().width(if (open) 300.dp else railWidth).background(if (open) Brush.horizontalGradient(0f to Ink.page, .76f to Ink.page, 1f to Color.Transparent) else Brush.horizontalGradient(listOf(Ink.page, Ink.page)))) {
+    Box(modifier.fillMaxHeight().width(width).then(if (open) Modifier else Modifier.background(Ink.page))) {
         Column(
-            Modifier.fillMaxHeight().width(width).padding(start = 22.dp, top = edgeY, bottom = edgeY).onFocusChanged { open = it.hasFocus }
+            Modifier.fillMaxHeight().width(width).padding(start = 22.dp, top = edgeY, bottom = edgeY).onFocusChanged { ui.menu = it.hasFocus }
                 .focusProperties { onEnter = { current.requestFocus() } }
                 .onArrow(Key.DirectionRight) { ui.refocus++; true }.focusGroup(),
             Arrangement.spacedBy(4.dp, Alignment.CenterVertically),

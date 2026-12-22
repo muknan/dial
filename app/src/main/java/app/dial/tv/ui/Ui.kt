@@ -64,8 +64,19 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
     var panel: Panel? by mutableStateOf(null); private set
     var notice: String? by mutableStateOf(null); private set
     var preview: Rect? by mutableStateOf(null)
+    /** How much of the bottom of the picture the player's bar covers, in pixels. */
+    var bar by mutableStateOf(0)
     /** Asks the page to take focus back at the spot it remembers. */
     var refocus by mutableStateOf(0)
+    /** The side menu is open. */
+    var menu by mutableStateOf(false)
+    /** Home is scrolled away from its top row. */
+    var deep = false
+    /** Asks Home to go back to its top. */
+    var toTop by mutableStateOf(0); private set
+    /** Goes up each time the app comes back on screen, and [visit] each time it starts over. */
+    var awake by mutableStateOf(0); private set
+    var visit by mutableStateOf(0); private set
     private var noticeId = 0
     /** What had focus before a panel opened, so closing it puts you back there. Null sends you to the page's own spot. */
     var returnTo: FocusRequester? = null
@@ -99,6 +110,15 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
 
     fun go(t: Tab) { if (t != tab || pages.isNotEmpty()) { pages.lastOrNull()?.let(::closed); pages.clear(); if (t != Tab.LIVE) leaveVideo(); tab = t } }
     fun open(p: Page) { leaveVideo(); pages += p }
+    /** The app is on screen again. After a long time away it opens as new: nobody remembers which menu they left open two days ago. */
+    fun returned(away: Long) {
+        if (away > 30 * 60_000L && !play.fullScreen) {
+            panel = null; notice = null; pages.clear(); if (lib.signedIn) welcome(); spot.clear(); pick = ""; inChannels = false; query = ""; found = null; asked = ""; deep = false
+            if (play.item != null) play.stop()
+            tab = if (lib.prefs.startOnLastChannel) Tab.LIVE else Tab.HOME; visit++
+        }
+        awake++; refocus++
+    }
     private fun leaveVideo() { if (!play.fullScreen && play.item != null) play.stop() }
 
     /** The first time in: pick a few channels, then one look at the remote. Each comes back until it has been closed once. */
@@ -115,9 +135,11 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
         when {
             panel != null -> ask(null)
             play.fullScreen -> exitFull()
+            menu -> { menu = false; refocus++ }
             pages.isNotEmpty() -> closed(pages.removeAt(pages.lastIndex))
             tab == Tab.LIVE && inChannels -> inChannels = false
             tab != Tab.HOME -> go(Tab.HOME)
+            deep -> { deep = false; toTop++ }
             else -> return false
         }
         return true

@@ -1,6 +1,7 @@
 package app.dial.tv.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -64,6 +66,7 @@ import app.dial.tv.player.Playback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /** Art fading into the page from the right, behind whatever is being read. */
 @Composable
@@ -90,19 +93,37 @@ fun Shelves(kind: Kind) {
     val page = kind.name; val focus = remember { FocusRequester() }
     val saved = ui.spot[page]?.split('\n')
     var shelfAt by remember { mutableStateOf(saved?.get(0) ?: "top") }
+    var lost by remember { mutableIntStateOf(0) }
+    // The shelf may have left the provider's list since (Christmas does, every January): the top of the page takes over.
+    val gone = shelfAt != "top" && shelves.none { it.id == shelfAt }
+    if (gone) shelfAt = "top"
     val spots = remember { mutableStateMapOf<String, String>().also { m -> saved?.let { m[it[0]] = it.getOrElse(1) { "" } } } }
     var lit by remember { mutableStateOf<Title?>(null) }
     var settled by remember { mutableStateOf<Title?>(null) }
     LaunchedEffect(lit) { delay(250); settled = lit }
     val down = rememberLazyListState()
+    // Every shelf is read when the page opens, nearest first: a shelf still empty when Up reaches it would be skipped.
+    val rows = remember { mutableStateMapOf<String, List<Title>>() }
+    LaunchedEffect(shelves, lib.titlesVersion) {
+        val here = shelves.indexOfFirst { it.id == shelfAt }.coerceAtLeast(0)
+        for ((_, s) in shelves.withIndex().sortedBy { abs(it.index - here) }) {
+            val new = withContext(Dispatchers.IO) { lib.db.titles(kind, s.id, Sort.NEWEST, 30) }; val key = spots[s.id]
+            // The poster the remote is on has left the shelf: its first one takes over.
+            val left = s.id == shelfAt && !ui.menu && key != null && key != "more" && rows[s.id]?.any { it.key == key } == true && new.none { it.key == key }
+            rows[s.id] = new; if (left) lost++
+        }
+    }
     val total by produceState(0, lib.titlesVersion) { value = withContext(Dispatchers.IO) { lib.db.count(kind) } }
-    LaunchedEffect(refocus) { if (ui.panel == null) { val i = shelves.indexOfFirst { it.id == shelfAt }; if (i >= 0) down.scrollToItem(i + 1); focus.grab() } }
+    if (gone) SideEffect { lost++ }
+    LaunchedEffect(refocus, lost) { if (ui.panel == null) { down.scrollToItem(shelves.indexOfFirst { it.id == shelfAt } + 1); focus.grab() } }
     val lead = with(LocalDensity.current) { 20.dp.toPx() }
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(settled?.let { it.backdrop.ifBlank { it.poster } }.orEmpty(), Modifier.align(Alignment.TopEnd).width(600.dp).height(300.dp))
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(176.dp).padding(start = 20.dp, end = edgeX, top = edgeY)) {
+            // Room for a description only while there is one.
+            val tall by animateDpAsState(if (lit == null && shelfAt == "top") 118.dp else 176.dp, tween(220), label = "header")
+            Row(Modifier.fillMaxWidth().height(tall).padding(start = 20.dp, end = edgeX, top = edgeY)) {
                 val t = lit
                 Column(Modifier.weight(1f)) {
                     Txt(t?.name ?: if (kind == Kind.MOVIE) "Movies" else "Shows", Modifier.width(560.dp), Type.display, lines = 2)
@@ -111,7 +132,8 @@ fun Shelves(kind: Kind) {
                 }
                 StatusLine()
             }
-            Pivoted(.08f) {
+            // The shelf's name stays in full view above its posters.
+            Pivoted(0f, with(LocalDensity.current) { 42.dp.toPx() }) {
                 LazyColumn(Modifier.fillMaxSize(), down, contentPadding = PaddingValues(bottom = 200.dp)) {
                     item("top") {
                         Row(Modifier.padding(start = 20.dp).focusGroup(), Arrangement.spacedBy(10.dp)) {
@@ -120,9 +142,8 @@ fun Shelves(kind: Kind) {
                         }
                     }
                     itemsIndexed(shelves, { _, s -> s.id }) { _, s ->
-                        val titles by produceState<List<Title>?>(null, s.id, lib.titlesVersion) { value = withContext(Dispatchers.IO) { lib.db.titles(kind, s.id, Sort.NEWEST, 30) } }
                         val entry = remember { FocusRequester() }
-                        val list = titles
+                        val list = rows[s.id]
                         val at = list?.indexOfFirst { it.key == spots[s.id] }?.let { if (it < 0 && spots[s.id] == "more") list.size else it }?.coerceAtLeast(0) ?: 0
                         Column {
                             Txt(s.name, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 11.dp), Type.heading)
@@ -167,8 +188,10 @@ fun Wall(kind: Kind, shelf: app.dial.tv.data.Shelf?) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = edgeX, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Txt(shelf?.name ?: if (kind == Kind.MOVIE) "All movies" else "All shows", style = Type.display); Txt(count(total, "title"), style = Type.body, color = Ink.soft) }
             Btn(sort.label, { ui.ask(Panel("Sort by", choices = Sort.entries.map { s -> Choice(s.label, chosen = s == sort) { sort = s; target = null; ui.spot.remove(id); ui.spot["$id:sort"] = s.name } })) }, icon = Icons2.Move)
+            Spacer(Modifier.width(24.dp)); StatusLine()
         }
-        Pivoted(.12f) {
+        // One row starts at the top edge, so no names are left over from the row above it.
+        Pivoted(0f, with(LocalDensity.current) { 8.dp.toPx() }) {
             LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize().focusGroup(), grid, PaddingValues(start = 20.dp, end = edgeX, top = 8.dp, bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 gridItems(titles, { _, t -> t.key }) { i, t -> Poster(t, if (i == at) focus else null, { target = "$i"; ui.spot[id] = "$i"; if (i > seen) seen = i }, 138.dp) }
             }

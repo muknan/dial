@@ -12,8 +12,8 @@ android {
         applicationId = "app.dial.tv"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.1"
+        versionCode = 5
+        versionName = "1.3"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     buildTypes {
@@ -38,6 +38,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "4g"
+                it.maxParallelForks = 3
                 it.systemProperty("dial.shots", layout.buildDirectory.dir("shots").get().asFile.path)
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")

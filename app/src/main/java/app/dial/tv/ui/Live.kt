@@ -83,7 +83,7 @@ fun LivePage() {
     // Moving through categories updates the list once you pause on one, not for every step in between.
     LaunchedEffect(touched) { delay(140); if (touched != ui.group) ui.group = touched }
     LaunchedEffect(group) { if (group == "topic:EVENTS") lib.freshenEvents(); rows.scrollToItem((channels.indexOfFirst { it.key == target } - 3).coerceAtLeast(0)) }
-    LaunchedEffect(current?.key, ui.inChannels) {
+    LaunchedEffect(current?.key, ui.inChannels, ui.awake) {
         val c = current ?: return@LaunchedEffect
         if (!ui.inChannels) return@LaunchedEffect
         delay(350); lib.fillGuide(c)
@@ -100,7 +100,7 @@ fun LivePage() {
                     Column {
                         if (g.section.isNotEmpty() && groups.getOrNull(i - 1)?.section != g.section) Txt(g.section, Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp), Type.small, Ink.faint)
                         val here = g.id == group
-                        Pressable({ ui.group = g.id; if (ui.channelsIn(g.id).isNotEmpty()) ui.inChannels = true else ui.say("Nothing here yet.") }, Modifier.fillMaxWidth().height(38.dp), rest = if (here && ui.inChannels) Ink.raised else Color.Transparent,
+                        Pressable({ ui.group = g.id; if (ui.channelsIn(g.id).isNotEmpty()) ui.inChannels = true else if (g.id == "fav") ui.open(Page.Favourites) else ui.say("Nothing here yet.") }, Modifier.fillMaxWidth().height(38.dp), rest = if (here && ui.inChannels) Ink.raised else Color.Transparent,
                             focus = if (here) groupFocus else null, chosen = here, onFocus = { if (it) touched = g.id }) { focused ->
                             Txt(g.label, Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp), Type.item, if (focused) Ink.page else if (here) Ink.text else Ink.soft)
                         }
@@ -111,7 +111,7 @@ fun LivePage() {
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f).fillMaxHeight().onArrow(Key.DirectionLeft) { ui.inChannels = false; true }.onArrow(Key.DirectionRight) { true }) {
             if (channels.isEmpty()) Box(Modifier.padding(top = 70.dp, start = 12.dp)) {
-                if (group == "fav") Empty("No favourites yet", "Pick the channels you watch most and they'll be here and first on Home. You can also hold OK on any channel.") else Empty("Nothing here right now", "Pick another category on the left.")
+                if (group == "fav") Empty("No favourites yet", "Press OK to pick the channels you watch most. They'll be here and first on Home. You can also hold OK on any channel.") else Empty("Nothing here right now", "Pick another category on the left.")
             } else Pivoted(.35f) {
                 LazyColumn(Modifier.fillMaxSize().focusGroup(), rows, contentPadding = PaddingValues(top = edgeY, bottom = edgeY), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(channels, { _, c -> c.key }) { _, c ->

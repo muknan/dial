@@ -1,6 +1,6 @@
 package app.dial.tv.ui
 
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +64,7 @@ import app.dial.tv.data.PlaceCount
 import app.dial.tv.data.ProviderError
 import app.dial.tv.setup.PhoneSetup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -152,18 +154,20 @@ fun Countries(first: Boolean, done: () -> Unit) {
     val ui = LocalUi.current; val lib = ui.lib; val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf<List<PlaceCount>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }; var tries by remember { mutableStateOf(0) }
     val picked = remember { mutableStateListOf<String>() }
-    var saving by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }; var reading by remember { mutableStateOf<Job?>(null) }
     val go = remember { FocusRequester() }; val retry = remember { FocusRequester() }
     LaunchedEffect(tries) {
         problem = null
         launch { go.grab() }
-        try {
-            val found = lib.countries()
+        fun show(found: List<PlaceCount>) {
             if (picked.isEmpty()) picked += lib.prefs.places.ifEmpty { Places.suggested() }.filter { p -> found.any { it.code == p } }.ifEmpty { found.take(1).map { it.code } }
             // The suggested ones lead, so the likely answer is already in view.
-            all = found.sortedByDescending { it.code in picked }.let { l -> picked.mapNotNull { p -> l.firstOrNull { it.code == p } } + l.filter { it.code !in picked } }
-            go.grab()
-        } catch (e: ProviderError) { problem = e.say; retry.grab() }
+            all = picked.mapNotNull { p -> found.firstOrNull { it.code == p } } + found.filter { it.code !in picked }
+        }
+        // The countries hardly change: show the ones from last time at once, and read the list again meanwhile so saving is quick.
+        val known = if (first) emptyList() else lib.knownCountries()
+        if (known.isNotEmpty()) { show(known); reading = launch { try { lib.countries() } catch (e: ProviderError) { Log.d("Dial", "The countries stay as they were: ${e.say}") } }; return@LaunchedEffect }
+        try { show(lib.countries()); go.grab() } catch (e: ProviderError) { problem = e.say; retry.grab() }
     }
     fun save() {
         if (saving) return
@@ -172,9 +176,11 @@ fun Countries(first: Boolean, done: () -> Unit) {
         if (first && "CA" in picked && lib.prefs.region == null) lib.prefs.region = Region.of()
         lib.prefs.places = picked.toList()
         scope.launch {
+            reading?.join()
             try { lib.refresh { done() } } catch (e: ProviderError) { saving = false; if (first) lib.prefs.places = emptyList(); problem = e.say; retry.grab() }
         }
     }
+    LeaveEffect { if (!saving) lib.dropList() }
     Column(Modifier.fillMaxSize().padding(start = if (first) 84.dp else 20.dp, end = if (first) 84.dp else edgeX, top = 40.dp)) {
         val list = all
         Row(verticalAlignment = Alignment.Bottom) {

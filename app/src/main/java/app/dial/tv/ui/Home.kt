@@ -1,10 +1,8 @@
 package app.dial.tv.ui
 
-import app.dial.tv.data.NowItem
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,12 +19,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,6 +39,7 @@ import app.dial.tv.core.Channel
 import app.dial.tv.core.Topic
 import app.dial.tv.data.Kind
 import app.dial.tv.data.Match
+import app.dial.tv.data.NowItem
 import app.dial.tv.data.Sort
 import app.dial.tv.data.Title
 import kotlinx.coroutines.Dispatchers
@@ -62,19 +63,29 @@ private fun Strips(page: String, strips: List<Strip>, header: @Composable () -> 
     if (gone && strips.isNotEmpty()) lastRow = strips[0].id
     LaunchedEffect(refocus, strips.isEmpty(), lastRow.takeIf { gone }) { if (ui.panel == null && strips.isNotEmpty()) { val i = strips.indexOfFirst { it.id == lastRow }; if (i > 0) down.show(i + 1); focus.grab() } }
     val lead = with(LocalDensity.current) { 20.dp.toPx() }
-    val pivot = remember { Pivot(.36f, list = down).also { it.top = strips.firstOrNull { s -> s.id == lastRow }?.hero != null } }
+    // Far enough down for the row above to keep its name.
+    val rest = with(LocalDensity.current) { 227.dp.toPx() }
+    val pivot = remember(rest) { Pivot(0f, rest, down).also { it.top = strips.firstOrNull { s -> s.id == lastRow }?.hero != null } }
+    // Back, further down: to the top first, and only then out of the app.
+    val asked = remember { ui.toTop }
+    LaunchedEffect(ui.toTop) {
+        if (ui.toTop == asked || strips.isEmpty()) return@LaunchedEffect
+        ui.spot.remove(page); lastRow = strips[0].id; pivot.top = strips[0].hero != null
+        down.scrollToItem(0); withFrameNanos { }; focus.grab()
+    }
+    fun on(s: Strip) { lastRow = s.id; ui.deep = s.id != strips.firstOrNull()?.id }
     CompositionLocalProvider(LocalBringIntoViewSpec provides pivot) {
         LazyColumn(Modifier.fillMaxSize(), down, contentPadding = PaddingValues(bottom = 60.dp)) {
             item("top") { header() }
             itemsIndexed(strips, { _, s -> s.id }) { _, s ->
                 val at = s.keys.indexOf(spots[s.id]).coerceAtLeast(0)
                 val entry = remember { FocusRequester() }
-                if (s.hero != null) s.hero(if (s.id == lastRow) focus else entry) { pivot.top = true; lastRow = s.id; ui.spot[page] = "${s.id}\n" }
+                if (s.hero != null) s.hero(if (s.id == lastRow) focus else entry) { pivot.top = true; on(s); ui.spot[page] = "${s.id}\n" }
                 else Column {
                     Txt(s.title, Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp), Type.heading)
                     Pivoted(0f, lead) {
                         LazyRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            itemsIndexed(s.keys, { _, k -> k }) { i, k -> s.card(i, if (i == at) (if (s.id == lastRow) focus else entry) else null) { pivot.top = false; spots[s.id] = k; lastRow = s.id; ui.spot[page] = "${s.id}\n$k" } }
+                            itemsIndexed(s.keys, { _, k -> k }) { i, k -> s.card(i, if (i == at) (if (s.id == lastRow) focus else entry) else null) { pivot.top = false; spots[s.id] = k; on(s); ui.spot[page] = "${s.id}\n$k" } }
                         }
                     }
                 }
@@ -131,7 +142,7 @@ fun HomePage() {
     Strips("home", strips) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = edgeX, top = edgeY), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             val t = at(lib.now)
-            Txt(if (t.hour < 5) "Good night" else if (t.hour < 12) "Good morning" else if (t.hour < 17) "Good afternoon" else "Good evening", style = Type.display)
+            Txt(if (t.hour in 5..11) "Good morning" else if (t.hour in 12..16) "Good afternoon" else "Good evening", style = Type.display)
             StatusLine()
         }
     }

@@ -8,7 +8,7 @@ Dial is only a player. It comes with no channels, films or subscriptions.
 
 - Merges duplicate channels into one entry and plays the best stream first, moving to the next if one fails
 - Ready-made lists such as Local TV, Sports (CA) and Movies (CA), plus your own favourites
-- Live TV with a preview, a programme guide, movies, shows and search
+- Live TV with a preview, a programme guide, movies, shows, captions and a search that ignores accents
 - Start over and replays, on channels where the provider keeps recordings
 - Sign in from your phone by scanning a code on the TV
 - Reminders, sleep timer, larger text, and a row on the TV's home screen
