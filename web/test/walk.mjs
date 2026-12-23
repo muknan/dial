@@ -154,8 +154,8 @@ const alone = {
     await context.route('https://dial.test/**', async w => { const a = await fetch(w.request().url().replace('https://dial.test', new URL(s.url).origin)); await w.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }) })
     const page = await context.newPage(); page.setDefaultTimeout(12_000)
     try {
-      await page.goto('https://dial.test/'); const go = () => page.getByRole('button', { name: 'Sign in' }).click()
-      await page.getByLabel('Server address').fill(at); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill('secret'); await go(); await page.getByText('Allow it in this browser.').waitFor({ timeout: 30_000 })
+      await page.goto('https://dial.test/'); const go = () => page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await page.getByLabel('Server address').fill(at); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill('secret'); await go(); await page.getByRole('heading', { name: 'Allow it in this browser' }).waitFor({ timeout: 30_000 }); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/signin.png`, fullPage: true })
       await page.getByRole('button', { name: /relay$/ }).click(); await page.getByLabel('Relay address').fill(`http://localhost:${r.address().port}/${KEY}`); await page.getByRole('button', { name: 'Save' }).click(); await go(); await page.getByRole('button', { name: 'Start watching' }).click(); await page.getByRole('button', { name: 'Skip for now' }).click()
       await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().waitFor()
       // Lists are in. Without the relay, nothing gets through any more.
@@ -172,13 +172,21 @@ const alone = {
     const p = provider({ clips }), at = (await p.start()).replace(/localhost|127\.0\.0\.1/, 'provider.test'), dir = await mkdtemp(join(tmpdir(), 'dial-')), home = 'https://dial.test/'
     const open = async () => {
       const c = await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, viewport: { width: 1280, height: 720 }, serviceWorkers: 'block', args: ['--host-resolver-rules=MAP provider.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks', '--autoplay-policy=no-user-gesture-required'] })
-      await c.route(home + '**', async w => { const a = await fetch(w.request().url().replace('https://dial.test', new URL(s.url).origin)); await w.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }) })
+      await c.route(/^https?:\/\/dial\.test\//, async w => { const a = await fetch(w.request().url().replace(/^https?:\/\/dial\.test/, new URL(s.url).origin)); await w.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }) })
       const page = c.pages()[0] ?? await c.newPage(); page.setDefaultTimeout(12_000); return { c, page }
     }
     let { c, page } = await open()
     try {
-      await page.goto('chrome://settings/content/siteDetails?site=' + encodeURIComponent(home)); await page.locator('site-details-permission[label="Insecure content"] select#permission').selectOption('allow'); await page.waitForTimeout(500)
-      await page.goto(home); await signIn(page, at)
+      // Refused at first. The page's own steps, followed to the letter, let it in and carry on with what was typed.
+      await page.goto(home); await page.getByLabel('Server address').fill(at); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill('secret'); await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      const steps = page.locator('.letin'); await steps.waitFor({ timeout: 30_000 }); await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://dial.test' }); await steps.getByRole('button', { name: 'Copy address' }).click(); await steps.getByRole('button', { name: 'Copied' }).waitFor()
+      await steps.getByRole('button', { name: 'Reload and sign in' }).click(); await page.getByText('still blocking your provider').waitFor({ timeout: 30_000 })
+      const tab = await c.newPage(); await tab.goto(await page.evaluate(() => navigator.clipboard.readText())); await tab.locator('site-details-permission[label="Insecure content"] select#permission').selectOption('allow'); await page.waitForTimeout(500); await tab.close()
+      // Once allowed, a server that's off isn't the browser's doing.
+      await page.getByLabel('Server address').fill('http://provider.test:9'); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await steps.waitFor({ timeout: 30_000 })
+      await steps.getByRole('button', { name: 'Reload and sign in' }).click(); await page.getByText("Couldn't reach that server.").waitFor({ timeout: 30_000 })
+      await page.getByLabel('Server address').fill(at); await page.getByRole('button', { name: 'Sign in', exact: true }).click(); await page.getByRole('button', { name: 'Start watching' }).waitFor({ timeout: 30_000 }); assert.equal(await page.evaluate(() => sessionStorage.length), 0, 'nothing typed is left behind')
+      await page.getByRole('button', { name: 'Start watching' }).click(); await page.getByRole('button', { name: 'Skip for now' }).click(); await page.locator('.featured').waitFor()
       for (const visit of ['first', 'second']) {
         if (visit === 'second') { await c.close(); ({ c, page } = await open()); await page.goto(home); await page.locator('.featured').waitFor() }
         await rail(page, 'Live TV').click(); await page.locator('.chan', { hasText: 'CBC Halifax' }).first().click(); await moving(page)
@@ -192,6 +200,13 @@ const alone = {
     try {
       await go(at, 'nope'); await page.getByText("That username or password isn't right.").waitFor(); assert.equal(await page.getByLabel('Password').inputValue(), 'nope', 'what was typed stays'); await page.getByLabel('Password').fill('nop'); assert.equal((await page.locator('.wrong').innerText()).trim(), '', 'the message goes once it is being put right')
       await go('http://localhost:9', 'secret'); await page.getByText("Couldn't reach that server.").waitFor(); await go('not an address', 'secret'); await until('it says so', async () => (await page.locator('.wrong').innerText()).trim().length > 10); await go(at, 'secret'); await page.getByRole('button', { name: 'Start watching' }).waitFor()
+    } finally { await page.context().close(); p.stop() }
+  },
+  async "laptop · talk on a sports channel doesn't wear a film's poster"(b, s) {
+    const p = provider({ clips, pictures: true }), at = await p.start(), { page } = await visit(b, 'laptop', s.url)
+    try {
+      await signIn(page, at); await rail(page, 'Live TV').click(); await page.locator('.groups').getByRole('button', { name: 'Sports', exact: true }).click(); await page.locator('.chan', { hasText: 'TSN 3' }).click()
+      await page.locator('.story .airing', { hasText: 'The Quiet Orchard' }).waitFor(); assert.equal(await page.locator('.story .airing img').count(), 0)
     } finally { await page.context().close(); p.stop() }
   },
   async 'laptop · a provider that only sends HLS'(b, s) {

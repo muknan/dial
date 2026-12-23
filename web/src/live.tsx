@@ -20,7 +20,7 @@ function Story({ c, open }: { c?: Channel; open: () => void }) {
   useEffect(() => { ui.corner.value = corner.current; return () => { ui.corner.value = null } }, [])
   useEffect(() => { let on = true; list.value = []; if (c) lib.day(c).then(l => { if (on) list.value = l }); return () => { on = false } }, [c?.key, lib.guideVersion.value])
   const mine = !!c && play.channel()?.key === c.key, s = play.status.value, showing = mine && (s === 'playing' || s === 'waiting')
-  const p = list.value.find(x => now >= x.start && now < x.stop) ?? (c && lib.nowOn(c)), later = list.value.filter(x => x.start > now).slice(0, 3), cover = coverOf(p), about = p?.about || cover.title?.plot || ''
+  const p = list.value.find(x => now >= x.start && now < x.stop) ?? (c && lib.nowOn(c)), later = list.value.filter(x => x.start > now).slice(0, 3), cover = coverOf(c, p), about = p?.about || cover.title?.plot || ''
   useEffect(() => { if (c && p) look(c, p) }, [c?.key, p?.title])
   return <aside class="story"><Status />
     <button type="button" class="corner" ref={corner} onClick={open} aria-label={c ? showing ? `Watch ${c.name} in the whole window` : `Watch ${c.name}` : 'Nothing playing'}>

@@ -34,17 +34,17 @@ const api = (l: Login, q: Record<string, string | number> = {}, page = 'player_a
   return u.toString()
 }
 
-/** Whether the browser itself keeps this page from an http address. It says no at once, before anything is sent. */
+/** Whether the browser itself keeps this page from http addresses. Dial's own address over http is asked for: it always answers, so only the browser can say no. */
 export async function shutOut(url: string): Promise<boolean> {
   if (relay || location.protocol !== 'https:' || !url.startsWith('http:') || !navigator.onLine) return false
   const asked = performance.now()
-  try { await fetch(new URL(url).origin, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000) }); return false } catch { return performance.now() - asked < 100 }
+  try { await fetch(`http://${location.host}/icon.svg`, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(5000) }); return false } catch { return performance.now() - asked < 100 }
 }
 /** A browser only says "failed". This finds out which kind of failed it was. */
 async function whyNot(url: string): Promise<ProviderError> {
   if (!navigator.onLine) return new ProviderError("You're not connected to the internet.")
   if (relay) return new ProviderError("Your relay didn't answer. Check its address in Settings, and your internet connection.", false, 'gone')
-  if (await shutOut(url)) return new ProviderError("Your provider's address starts with http, and browsers don't let a secure page like this one use it.", true, 'http')
+  if (await shutOut(url)) return new ProviderError("This browser is blocking your provider, because its address starts with http.", true, 'http')
   try {
     await fetch(new URL(url).origin, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) })
     return new ProviderError("Your provider's server is there, but it doesn't let web pages use it.", true, 'closed')

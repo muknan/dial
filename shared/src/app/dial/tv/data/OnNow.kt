@@ -30,7 +30,7 @@ fun whatsOn(lib: Library): OnNow {
     val chosen = lib.chosen; val listed = chosen.flatMap { it.channels }; val inLists = listed.mapTo(HashSet()) { it.key }
     val favs = lib.favs.toSet(); val recents = lib.recents.take(8).toSet()
     val first = lib.prefs.places.firstOrNull()
-    fun item(c: Channel): NowItem? { val p = lib.nowOn(c, t) ?: return null; return if (p.title.isBlank()) null else NowItem(c, p, lib.covers.quick(p)) }
+    fun item(c: Channel): NowItem? { val p = lib.nowOn(c, t) ?: return null; return if (p.title.isBlank()) null else NowItem(c, p, lib.covers.quick(c, p)) }
     fun left(x: NowItem) = x.programme!!.stop - t
     fun gone(x: NowItem) = (t - x.programme!!.start).toDouble() / (x.programme.stop - x.programme.start)
 
@@ -65,7 +65,7 @@ fun whatsOn(lib: Library): OnNow {
         .sortedBy { if (it.cover.title != null) 0 else if (!it.cover.empty) 1 else 2 }.take(20).toList()
     val kids = visible.filter { it.place in places && it.topic == Topic.KIDS }.sortedWith(knownFirst).mapNotNull(::item).filter { Covers.named(it.programme!!.title) }
         .distinctBy { Names.fold(it.programme!!.title) }.take(16)
-    val sports = lib.sportNow().map { m -> NowItem(m.channel, m.programme, m.programme?.let(lib.covers::quick) ?: NowItem.NONE) }
+    val sports = lib.sportNow().map { m -> NowItem(m.channel, m.programme, m.programme?.let { lib.covers.quick(m.channel, it) } ?: NowItem.NONE) }
 
     // Before the guide arrives there's still a channel to offer.
     val fallback = (mine + known).ifEmpty { visible }.distinctBy { it.key }.take(5).map { NowItem(it, lib.nowOn(it, t)) }

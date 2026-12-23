@@ -10,24 +10,26 @@ import type { Channel, Programme, Title } from './types'
 export interface Cover { poster: string; title?: Title }
 const DAY = 86_400_000
 
-function own(p: Programme): Title | undefined {
+/** Sports channels fill whole evenings with talk that shares a name with some film, so there only the guide's word counts. */
+const film = (c: Channel, p: Programme) => c.topic === 'SPORTS' ? rules.saysFilm(p.title) : isFilm(p)
+function own(c: Channel, p: Programme): Title | undefined {
   if (!rules.named(p.title)) return
   const { fold, year: written } = rules.readTitle(p.title); if (!fold) return
-  const year = written || rules.yearIn(p.about); const all = lib.named(fold).filter(t => t.poster); const want = isFilm(p) ? 'MOVIE' : 'SHOW'
+  const year = written || rules.yearIn(p.about); const all = lib.named(fold).filter(t => t.poster); const want = film(c, p) ? 'MOVIE' : 'SHOW'
   const only = (l: Title[]) => l.length === 1 ? l[0] : undefined
   if (year) return all.find(t => t.year === year && t.kind === want) ?? all.find(t => t.year === year) ?? only(all.filter(t => t.kind === want && Math.abs(t.year - year) <= 1))
   return only(all.filter(t => t.kind === want))
 }
 const web = (p: Programme) => prefs.webPictures.value ? lib.covers.value[rules.readTitle(p.title).fold] : undefined
 /** Only what's already known here; quick enough for hundreds of channels. */
-export function quick(p: Programme): Cover { const title = own(p); return { poster: p.picture || title?.poster || !isFilm(p) && rules.named(p.title) && web(p)?.url || '', title } }
+export function quick(c: Channel, p: Programme): Cover { const title = own(c, p); return { poster: p.picture || title?.poster || c.topic !== 'SPORTS' && !film(c, p) && rules.named(p.title) && web(p)?.url || '', title } }
 
 const waiting = new Set<string>(); let line: Promise<unknown> = Promise.resolve()
 /** Looks a show up by name when nothing here has a picture for it, two questions a second at most. */
 export function look(c: Channel, p: Programme) {
   if (!prefs.webPictures.value || isFilm(p) || lib.isEvent(c) || ['SPORTS', 'NEWS', 'ADULT', 'LOOPS'].includes(c.topic) || !rules.named(p.title)) return
   const { name, fold } = rules.readTitle(p.title); const had = lib.covers.value[fold]
-  if (fold.length < 4 || waiting.has(fold) || had && Date.now() - had.at < (had.url ? 90 : 14) * DAY || quick(p).poster) return
+  if (fold.length < 4 || waiting.has(fold) || had && Date.now() - had.at < (had.url ? 90 : 14) * DAY || quick(c, p).poster) return
   waiting.add(fold)
   line = line.then(async () => {
     try {

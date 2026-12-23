@@ -351,6 +351,7 @@ class StartTourTest : Tour() {
 
     @Test fun `first run, signed in from a phone`() {
         pause(600)
+        until("the address for the phone is shown") { compose.onAllNodes(hasText("127.0.0.1:", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         val at = compose.onAllNodes(hasText("127.0.0.1:", substring = true)).fetchSemanticsNodes().first().config[SemanticsProperties.Text].first().text
         fun ask(path: String, body: String? = null): Pair<Int, String> {
             var got: Pair<Int, String>? = null

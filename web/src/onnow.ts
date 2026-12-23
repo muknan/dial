@@ -31,7 +31,7 @@ function sportNow(t: number): lib.Match[] {
 export function whatsOn(): OnNow {
   const t = Date.now(), visible = lib.visible.value, places = prefs.places.value; const known = wellKnown(120); const knownAt = new Map(known.map((c, i) => [c.key, i]))
   const listed = lib.chosen.value.flatMap(p => p.channels), inLists = new Set(listed.map(c => c.key)), favs = new Set(lib.favs.value), recents = new Set(lib.recents.value.slice(0, 8)), hidden = new Set(lib.hidden.value)
-  const item = (c: Channel): NowItem | null => { const p = lib.nowOn(c, t); return p && p.title.trim() ? { channel: c, programme: p, cover: quick(p) } : null }
+  const item = (c: Channel): NowItem | null => { const p = lib.nowOn(c, t); return p && p.title.trim() ? { channel: c, programme: p, cover: quick(c, p) } : null }
   const score = (x: NowItem) => {
     const c = x.channel, p = x.programme!, gone = (t - p.start) / (p.stop - p.start), at = knownAt.get(c.key); let s = 0
     if (favs.has(c.key)) s += 45
@@ -55,7 +55,7 @@ export function whatsOn(): OnNow {
   const movies = some(uniq(visible.filter(c => first.includes(c.place) && ['MOVIES', 'ENTERTAINMENT', 'LOCAL', 'DOCS'].includes(c.topic)).filter(c => { const p = lib.nowOn(c, t); return !!p && isFilm(p) && p.stop - p.start <= 4 * HOUR && p.stop - t > 20 * 60_000 && rules.named(p.title) }).sort(order), c => rules.fold(lib.nowOn(c, t)!.title)).slice(0, 160))
     .filter(x => x.cover.title?.kind === 'MOVIE' || x.channel.topic === 'MOVIES').map(x => ({ x, n: x.cover.title ? 0 : x.cover.poster ? 1 : 2 })).sort((a, b) => a.n - b.n).map(o => o.x).slice(0, 20)
   const kids = uniq(some(visible.filter(c => first.includes(c.place) && c.topic === 'KIDS').sort(order)).filter(x => rules.named(x.programme!.title)), x => rules.fold(x.programme!.title)).slice(0, 16)
-  const sports = sportNow(t).map(m => ({ ...m, cover: m.programme ? quick(m.programme) : NONE }))
+  const sports = sportNow(t).map(m => ({ ...m, cover: m.programme ? quick(m.channel, m.programme) : NONE }))
   // Before the guide arrives there's still a channel to offer.
   const fallback = () => uniq(mine.length || known.length ? [...mine, ...known] : visible, c => c.key).slice(0, 5).map(c => ({ channel: c, programme: lib.nowOn(c, t), cover: NONE }))
   return { picks: picks.length ? picks : fallback(), movies, sports, kids }

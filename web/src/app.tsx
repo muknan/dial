@@ -6,7 +6,7 @@ import { Home } from './home'
 import * as lib from './library'
 import * as net from './net'
 import { Live } from './live'
-import { Btn, Icon, Round, justHeld } from './parts'
+import { Btn, Icon, LetIn, Round, justHeld } from './parts'
 import { keys, Player } from './player'
 import * as play from './play'
 import { prefs } from './prefs'
@@ -57,7 +57,7 @@ function PanelView({ p }: { p: ui.Panel }) {
   return <div class="scrim" onClick={e => { if (e.target === e.currentTarget && !justHeld()) ui.ask(null) }}><div class="panel" role="dialog" aria-modal="true" aria-label={p.title} tabIndex={-1} ref={box}>
     <header><h2>{p.title}</h2><Round icon="close" label="Close" act={() => ui.ask(null)} /></header>
     <div class="body">{p.say && <p class="soft say">{p.say}</p>}
-      {p.pin ? <PinPad check={p.pin} /> : p.relay ? <RelayForm /> : <div class="choices">{p.choices.map((c, i) => <button type="button" key={i} class={`${c.chosen ? 'chosen ' : ''}${c.danger ? 'danger' : ''}`} aria-pressed={c.chosen} onClick={() => { if (justHeld()) return; if (!c.stay) ui.ask(null); c.act() }}>{c.icon && <Icon name={c.icon} />}<span class="grow"><b>{c.label}</b>{c.detail && <span class="soft">{c.detail}</span>}</span>{c.chosen && <Icon name="check" size={19} />}</button>)}</div>}</div>
+      {p.pin ? <PinPad check={p.pin} /> : p.relay ? <RelayForm /> : <>{p.letIn && <LetIn />}<div class="choices">{p.choices.map((c, i) => <button type="button" key={i} class={`${c.chosen ? 'chosen ' : ''}${c.danger ? 'danger' : ''}`} aria-pressed={c.chosen} onClick={() => { if (justHeld()) return; if (!c.stay) ui.ask(null); c.act() }}>{c.icon && <Icon name={c.icon} />}<span class="grow"><b>{c.label}</b>{c.detail && <span class="soft">{c.detail}</span>}</span>{c.chosen && <Icon name="check" size={19} />}</button>)}</div></>}</div>
   </div></div>
 }
 

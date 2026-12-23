@@ -14,7 +14,7 @@ export type Tab = keyof typeof TABS
 export type Page = { is: 'details'; title: Title } | { is: 'wall'; kind: Kind; shelf: Shelf | null } | { is: 'pick' } | { is: 'help' } | { is: 'countries' }
 export interface Choice { label: string; detail?: string; chosen?: boolean; danger?: boolean; icon?: IconName; stay?: boolean; act: () => void }
 /** The one panel used for every menu, picker and question. */
-export interface Panel { title: string; say?: string; choices: Choice[]; closesIn?: number; pin?: (typed: string) => string | null; relay?: boolean }
+export interface Panel { title: string; say?: string; choices: Choice[]; closesIn?: number; pin?: (typed: string) => string | null; relay?: boolean; letIn?: boolean }
 
 const start = location.hash.slice(1).toUpperCase()
 export const tab = signal<Tab>(start in TABS ? start as Tab : prefs.startLive.value ? 'LIVE' : 'HOME')
@@ -185,10 +185,7 @@ export const progressMenu = (p: Progress) => ask({ title: p.name, say: p.label |
 /** How to let Dial through, in the browsers that have a setting for it. */
 export const letIn = () => {
   const chromium = 'chrome' in window && !matchMedia('(pointer: coarse)').matches
-  ask({ title: 'Let Dial reach your provider', say: `Your provider's address starts with http. Dial's own page is secure, so ${chromium ? 'this browser blocks the two from talking until you allow it' : "this browser doesn't let the two talk, and has no setting for it"}.\n\n` + (chromium
-    ? '1. Click the icon just left of the web address.\n2. Open Site settings.\n3. Beside Insecure content, choose Allow.\n4. Come back here and press Reload.\n\nYou only do this once. “Load unsafe scripts” works too, but only until you close the tab, and clearing site settings undoes it.\n\nYour sign-in and video then travel unencrypted, as they do in most IPTV apps.'
-    : 'Use Dial on Windows or Android TV, which have no such limit, or set up a relay.'), choices: [
-    ...chromium ? [{ label: 'Reload', icon: 'restart' as const, act: () => location.reload() }] : [], { label: 'Use a relay instead', icon: 'streams', stay: true, act: () => ask({ title: 'Relay', say: RELAY, choices: [], relay: true }) }] })
+  ask({ title: 'Let Dial reach your provider', say: `Your provider's address starts with http. Dial's own page is secure, so ${chromium ? 'this browser keeps the two apart until you allow it.' : "this browser doesn't let the two talk, and has no setting for it.\n\nUse Dial on Windows or Android TV, which have no such limit, or set up a relay."}`, letIn: chromium, choices: [{ label: 'Use a relay instead', icon: 'streams', stay: true, act: () => ask({ title: 'Relay', say: RELAY, choices: [], relay: true }) }] })
 }
 export const sleepMenu = () => ask({ title: 'Sleep timer', say: play.sleepAt.value ? `Stops at ${clock(play.sleepAt.value)}.` : 'Stops the picture and sound by itself.', choices: [0, 15, 30, 45, 60, 90, 120].map(m => ({ label: m ? runtime(m) : 'Off', chosen: !m && !play.sleepAt.value, act: () => { play.sleepIn(m); say(m ? `Stops at ${clock(play.sleepAt.value)}.` : 'Sleep timer is off.') } })) })
 

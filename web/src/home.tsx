@@ -16,7 +16,7 @@ const backdrops = new Map<string, string>()
 function Featured({ picks }: { picks: NowItem[] }) {
   const now = lib.now.value, i = Math.max(0, picks.findIndex(x => x.channel.key === ui.pick.value)), item = picks[i], c = item.channel, event = lib.isEvent(c)
   const p = lib.nowOn(c) ?? (item.programme && now >= item.programme.start && now < item.programme.stop ? item.programme : undefined)
-  const cover = p ? coverOf(p) : NONE, t = cover.title, wide = useSignal(''), bad = useSignal('')
+  const cover = p ? coverOf(c, p) : NONE, t = cover.title, wide = useSignal(''), bad = useSignal('')
   useEffect(() => { if (!ui.pick.value) ui.pick.value = c.key }, [])
   // A movie's wide picture is only in its own page at the provider: one small question, asked once.
   useEffect(() => {

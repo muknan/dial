@@ -41,6 +41,17 @@ export const Btn = ({ icon, label, act, main, on, busy, first, submit }: BtnProp
     {busy ? <i class="ring" /> : icon && <Icon name={icon} />}<span>{label}</span></button>
 export const Round = ({ icon, label, act, class: c = '' }: { icon: IconName; label: string; act: () => void; class?: string }) =>
   <button type="button" class={`round ${c}`} aria-label={label} title={label} onClick={e => { e.stopPropagation(); act() }}><Icon name={icon} size={22} /></button>
+/** The one setting that lets this secure page use an http provider. A web page may not open a browser's settings, so their address is copied. */
+export function LetIn({ label = 'Reload', before }: { label?: string; before?: () => void }) {
+  const where = `chrome://settings/content/siteDetails?site=${encodeURIComponent(location.origin)}`, copied = useSignal(false), box = useRef<HTMLElement>(null)
+  const copy = async () => { try { await navigator.clipboard.writeText(where); copied.value = true; setTimeout(() => { copied.value = false }, 4000) } catch { getSelection()?.selectAllChildren(box.current!) } }
+  return <div class="letin"><ol>
+    <li><p>Copy the address of Dial's page in your browser's settings.</p><code ref={box}>{where}</code><Btn icon={copied.value ? 'check' : undefined} label={copied.value ? 'Copied' : 'Copy address'} act={copy} /></li>
+    <li><p>Open a new tab, paste it where web addresses go, and press Enter.</p></li>
+    <li><p>Scroll down to <b>Insecure content</b> and choose <b>Allow</b>.</p></li>
+    <li><p>Come back to this tab.</p><Btn main label={label} act={() => { before?.(); location.reload() }} /></li>
+  </ol><p class="faint small">You do this once. Your sign-in and video then travel unencrypted, as they do in most IPTV apps.</p></div>
+}
 export const Busy = ({ say }: { say: string }) => <span class="busy" role="status"><i class="ring" />{say}</span>
 export const Line = ({ at, class: c = '' }: { at: number; class?: string }) => <i class={`line ${c}`}><b style={{ width: `${Math.min(1, Math.max(0, at)) * 100}%` }} /></i>
 export const Empty = ({ title, say, children }: { title: string; say: string; children?: ComponentChildren }) => <div class="empty"><h2>{title}</h2><p>{say}</p>{children}</div>
@@ -80,7 +91,7 @@ export function useSeen<T extends Element>(act: () => void, deps: unknown[]) {
   useEffect(() => { const e = ref.current; if (!e) return; seen.set(e, act); watcher.observe(e); return () => { seen.delete(e); watcher.unobserve(e) } }, deps)
   return ref
 }
-export const coverOf = (p?: Programme): Cover => p ? quick(p) : { poster: '' }
+export const coverOf = (c?: Channel, p?: Programme): Cover => c && p ? quick(c, p) : { poster: '' }
 
 // ---- Rows and pages ----
 
@@ -157,7 +168,7 @@ export function ChannelRow({ c, playing, here, open, from = '' }: { c: Channel; 
 
 /** A channel and what's on it. [lead] decides which name is the big one: the programme on "on now" rows, the channel on rows of channels. */
 export function NowCard({ c, p, lead = true, from = '', open }: { c: Channel; p?: Programme; lead?: boolean; from?: string; open: () => void }) {
-  const now = lib.now.value, cover = coverOf(p), event = lib.isEvent(c), live = !p || now >= p.start && now < p.stop
+  const now = lib.now.value, cover = coverOf(c, p), event = lib.isEvent(c), live = !p || now >= p.start && now < p.stop
   const what = event ? c.name : p?.title ?? '', big = lead || event ? what || c.name : c.name, small = event ? c.slot : big === c.name ? what : c.name
   const ref = useSeen<HTMLButtonElement>(() => { if (p) look(c, p) }, [p?.title])
   return <button type="button" class="now" ref={ref} data-key={c.key} aria-label={facts(c.name, p?.title)} {...press(open, () => ui.channelMenu(c, from))}>

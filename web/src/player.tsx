@@ -53,7 +53,7 @@ export function keys(e: KeyboardEvent): boolean {
 const Sleeping = () => play.sleepAt.value > 0 ? <span class="soft small">Stops at {clock(play.sleepAt.value)}</span> : null
 
 function LiveBar({ c }: { c: Channel }) {
-  const now = lib.now.value, p = lib.nowOn(c), next = lib.nextOn(c), cover = coverOf(p), event = lib.isEvent(c)
+  const now = lib.now.value, p = lib.nowOn(c), next = lib.nextOn(c), cover = coverOf(c, p), event = lib.isEvent(c)
   useEffect(() => { const t = setTimeout(() => lib.fillGuide(c), 800); return () => clearTimeout(t) }, [c.key]); useEffect(() => { if (p) look(c, p) }, [p?.title])
   const extra = p ? p.episode || p.about || cover.title?.plot || '' : ''
   return <><div class="what">{cover.poster ? <Art url={cover.poster} class="cover" /> : <Logo c={c} class="mid" big />}
@@ -64,7 +64,7 @@ function LiveBar({ c }: { c: Channel }) {
 
 function VodBar() {
   const i = play.item.value!, q = qualityName(play.size.value.h), pos = seekTo.value >= 0 ? seekTo.value : play.position.value, d = play.duration.value; if (i.kind === 'live') return null
-  const e = i.kind === 'show' ? i.episodes[i.index] : null, cover = i.kind === 'replay' ? coverOf(i.programme).poster : i.title.poster
+  const e = i.kind === 'show' ? i.episodes[i.index] : null, cover = i.kind === 'replay' ? coverOf(i.channel, i.programme).poster : i.title.poster
   const title = i.kind === 'replay' ? i.programme.title : i.title.name, by = i.kind === 'replay' ? facts(i.channel.name, day(i.programme.start, lib.now.value), span(i.programme.start, i.programme.stop)) : e ? facts(`Season ${e.season}, episode ${e.number}`, episodeName(e.title, i.title.name), q) : facts(i.title.year > 0 && String(i.title.year), q)
   // A programme still being recorded grows as it plays: don't promise when it ends.
   const part = i.kind === 'replay' && i.until < i.programme.stop

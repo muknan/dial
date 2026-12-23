@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 fun coverOf(c: Channel?, p: Programme?): Cover {
     val lib = LocalUi.current.lib
     if (c == null || p == null || p.title.isEmpty()) return NowItem.NONE
-    var cover by remember(p.title, p.start, lib.titlesVersion) { mutableStateOf(lib.covers.had(p) ?: NowItem.NONE) }
+    var cover by remember(p.title, p.start, lib.titlesVersion) { mutableStateOf(lib.covers.had(c, p) ?: NowItem.NONE) }
     LaunchedEffect(p.title, p.start, lib.titlesVersion) { if (cover.empty) { delay(120); cover = lib.covers.find(c, p) } }
     return cover
 }

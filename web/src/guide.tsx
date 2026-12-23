@@ -38,7 +38,7 @@ export function Guide() {
   useLayoutEffect(() => { const at = ui.places.get('guide-at') ?? 0; jump(at > start && at < until ? at : start, false); see(); const o = new ResizeObserver(see); if (box.current) o.observe(box.current); return () => o.disconnect() }, [from, px, list.length > 0])
   useLayoutEffect(() => { const e = box.current; if (!e) return; const i = list.findIndex(c => c.key === ui.channelIn.value[ui.group.value]); e.scrollTop = Math.max(0, (i - 2) * height); pointed.c = undefined; n.value++ }, [ui.group.value])
   n.value
-  const c = pointed.c && list.includes(pointed.c) ? pointed.c : list[0], p = pointed.c === c && pointed.p ? pointed.p : c && lib.nowOn(c), cover = coverOf(p)
+  const c = pointed.c && list.includes(pointed.c) ? pointed.c : list[0], p = pointed.c === c && pointed.p ? pointed.p : c && lib.nowOn(c), cover = coverOf(c, p)
   useEffect(() => { if (c && p?.title) look(c, p) }, [c?.key, p?.title])
   const evening = new Date(now).setHours(19, 0, 0, 0), ticks: number[] = []
   for (let t = Math.max(from, seen.value[0]); t < Math.min(until, seen.value[1]); t += HALF) ticks.push(t)

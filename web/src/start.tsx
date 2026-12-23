@@ -1,7 +1,7 @@
 // First run: sign in, then say which countries matter. Nothing else is asked.
 import { useSignal } from '@preact/signals'
 import { useEffect, useRef } from 'preact/hooks'
-import { Btn, Head, Icon, Logo, press, usePlace } from './parts'
+import { Btn, Head, Icon, LetIn, Logo, press, usePlace } from './parts'
 import * as lib from './library'
 import * as net from './net'
 import { wellKnown } from './onnow'
@@ -14,19 +14,26 @@ import type { Channel, PlaceCount } from './types'
 
 export const Welcome = () => lib.login.value ? <Countries first /> : <SignIn />
 
+/** What was typed, kept in this tab just long enough to reload the page and carry on. */
+const AGAIN = 'dial.again'
+const typed = (): string[] => { try { const s = sessionStorage.getItem(AGAIN); sessionStorage.removeItem(AGAIN); return s ? JSON.parse(s) : [] } catch { return [] } }
+
 function SignIn() {
-  const server = useSignal(''), user = useSignal(''), pass = useSignal(''), busy = useSignal(false), problem = useSignal<{ say: string; why?: net.Why } | null>(null)
+  const kept = useRef<string[] | null>(null); kept.current ??= typed(); const again = kept.current
+  const server = useSignal(again[0] ?? ''), user = useSignal(again[1] ?? ''), pass = useSignal(again[2] ?? ''), busy = useSignal(false), problem = useSignal<{ say: string; why?: net.Why } | null>(null)
   const field = (label: string, s: typeof server, more: object) => <label class="field"><span>{label}</span><input value={s.value} autocapitalize="off" autocorrect="off" spellcheck={false} onInput={e => { s.value = e.currentTarget.value; problem.value = null }} {...more} /></label>
-  const submit = async (e: Event) => {
-    e.preventDefault(); if (busy.value) return
+  const go = async () => {
+    if (busy.value) return
     const l = net.parseLogin(server.value, user.value, pass.value)
     if (!l) { problem.value = { say: 'Enter the server address your provider gave you.' }; return }
     if (!l.user || !l.pass) { problem.value = { say: 'Enter your username and password too.' }; return }
     busy.value = true; problem.value = null
-    try { await lib.signIn(l) } catch (x) { const p = x as net.ProviderError; problem.value = { say: p.say ?? 'Something went wrong. Try again.', why: p.why } } finally { busy.value = false }
+    try { await lib.signIn(l) } catch (x) { const p = x as net.ProviderError; problem.value = { say: again.length && p.why === 'http' ? 'This browser is still blocking your provider. Check that Insecure content says Allow.' : p.say ?? 'Something went wrong. Try again.', why: p.why } } finally { busy.value = false }
   }
-  const stuck = problem.value?.why === 'http' || problem.value?.why === 'closed', chromium = 'chrome' in window && !byTouch
-  return <main class="welcome"><form onSubmit={submit} autocomplete="on">
+  useEffect(() => { if (again.length) go() }, [])
+  const stuck = problem.value?.why === 'http' || problem.value?.why === 'closed', fixable = problem.value?.why === 'http' && 'chrome' in window && !byTouch
+  const keep = () => { try { sessionStorage.setItem(AGAIN, JSON.stringify([server.value, user.value, pass.value])) } catch { /* typed again, then */ } }
+  return <main class="welcome"><form onSubmit={e => { e.preventDefault(); go() }} autocomplete="on">
     <img src="icon.svg" alt="" width="56" height="56" />
     <h1>Sign in to your TV service</h1>
     <p class="soft">Use the Xtream Codes details from your provider. They're usually in the email it sent you.</p>
@@ -38,9 +45,9 @@ function SignIn() {
     <p class="faint small">Your details stay in this browser and go only to your provider{lib.relay.value ? ', through your relay' : ''}.</p>
   </form>
   {(stuck || lib.relay.value) && <section class="ways" aria-label="Other ways in">
-    <h2>{stuck ? 'Ways around it' : 'Relay'}</h2>
+    {fixable && <><h2>Allow it in this browser</h2><LetIn label="Reload and sign in" before={keep} /></>}
+    <h2>{fixable ? 'Or' : stuck ? 'Ways around it' : 'Relay'}</h2>
     {stuck && <p><b>Use Dial on Windows or Android TV.</b> The apps don't have this limit.</p>}
-    {problem.value?.why === 'http' && chromium && <p><b>Allow it in this browser.</b> Click the icon beside the web address, then Site settings, set Insecure content to Allow, and reload this page. Your sign-in and video then travel unencrypted, as they do in most IPTV apps. This works only if your provider also lets web pages in.</p>}
     <p><b>Use a relay.</b> {RELAY.split('. ')[0]}. <a href={RELAY_HELP} target="_blank" rel="noopener">How to set one up</a></p>
     <Btn icon="streams" label={lib.relay.value ? 'Change the relay' : 'I have a relay'} act={() => ui.ask({ title: 'Relay', say: RELAY, choices: [], relay: true })} />
   </section>}</main>

@@ -32,24 +32,24 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
     private val known = ConcurrentHashMap<String, Cover>()
     private val oneAtATime = Mutex()
 
-    private fun id(p: Programme) = "${p.title}|${long(p)}|${p.picture}"
-    private fun long(p: Programme) = isFilm(p)
-    fun had(p: Programme): Cover? = known[id(p)]
+    private fun id(c: Channel, p: Programme) = "${p.title}|${film(c, p)}|${c.topic == Topic.SPORTS}|${p.picture}"
+    /** Sports channels fill whole evenings with talk that shares a name with some film, so there only the guide's word counts. */
+    private fun film(c: Channel, p: Programme) = if (c.topic == Topic.SPORTS) OnTv.saysFilm(p.title) else isFilm(p)
+    fun had(c: Channel, p: Programme): Cover? = known[id(c, p)]
     fun forget() = known.clear()
 
     /** Only what this TV already knows; quick enough for hundreds of channels. Call it off the main thread. */
-    fun quick(p: Programme): Cover {
-        known[id(p)]?.let { return it }
-        val title = own(p)
-        val c = Cover(p.picture.ifEmpty { title?.poster.orEmpty() }, title)
+    fun quick(c: Channel, p: Programme): Cover {
+        val id = id(c, p)
+        known[id]?.let { return it }
+        val title = own(p, film(c, p))
         if (known.size > 4000) known.clear()
-        known[id(p)] = c
-        return c
+        return Cover(p.picture.ifEmpty { title?.poster.orEmpty() }, title).also { known[id] = it }
     }
 
     suspend fun find(c: Channel, p: Programme): Cover = withContext(Dispatchers.IO) {
-        val here = quick(p)
-        if (!here.empty || web.isEmpty() || !webOn() || long(p) || c.isEvent || c.topic in setOf(Topic.SPORTS, Topic.NEWS, Topic.ADULT, Topic.LOOPS) || !named(p.title)) return@withContext here
+        val here = quick(c, p)
+        if (!here.empty || web.isEmpty() || !webOn() || film(c, p) || c.isEvent || c.topic in setOf(Topic.SPORTS, Topic.NEWS, Topic.ADULT, Topic.LOOPS) || !named(p.title)) return@withContext here
         val name = OnTv.read(p.title).first; val key = Names.fold(name)
         if (key.length < 4) return@withContext here
         val saved = db.cover(key)
@@ -57,7 +57,7 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
             // The database asks for no more than two questions a second.
             try { ask(name, key).also { db.saveCover(key, it, clock()); delay(550) } } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.d("No picture: ${e.message}"); delay(550); return@withLock "" }
         }
-        Cover(url).also { known[id(p)] = it }
+        Cover(url).also { known[id(c, p)] = it }
     }
 
     private fun ask(name: String, key: String): String {
@@ -73,12 +73,12 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
         }
     }
 
-    private fun own(p: Programme): Title? {
+    private fun own(p: Programme, film: Boolean): Title? {
         if (!named(p.title)) return null
         val (name, written) = OnTv.read(p.title)
         val year = if (written > 0) written else OnTv.yearIn(p.about)
         val all = db.titlesNamed(Names.fold(name)).ifEmpty { return null }
-        val want = if (long(p)) Kind.MOVIE else Kind.SHOW
+        val want = if (film) Kind.MOVIE else Kind.SHOW
         if (year > 0) return all.firstOrNull { it.year == year && it.kind == want } ?: all.firstOrNull { it.year == year } ?: all.filter { it.kind == want && abs(it.year - year) <= 1 }.singleOrNull()
         return all.filter { it.kind == want }.singleOrNull()
     }
