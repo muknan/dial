@@ -177,14 +177,16 @@ fun Pressable(
     onFocus: ((Boolean) -> Unit)? = null, content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val ui = LocalUi.current; val self = remember { FocusRequester() }
+    val ui = LocalUi.current; val self = remember { FocusRequester() }; val spare = remember { FocusRequester() }
     val hover = remember { MutableInteractionSource() }; val over = byMouse && hover.collectIsHoveredAsState().value && Pointing.on
     val lit = if (Pointing.on) main else focused
     val scale by animateFloatAsState(if (over || focused && !Pointing.on) grow else 1f, tween(140), label = "grow")
     Box(
-        modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+        // Always there, so that becoming the chosen one never rebuilds what follows and drops the focus.
+        modifier.focusRequester(focus ?: spare)
             .focusRequester(self)
-            .onFocusChanged { if (it.isFocused != focused) { focused = it.isFocused; if (focused && ui.panel == null && !ui.closing) ui.returnTo = self; onFocus?.invoke(it.isFocused) } }
+            // Under a mouse only the click itself chooses: focus passes over other things on its way there.
+            .onFocusChanged { if (it.isFocused != focused) { focused = it.isFocused; if (focused && ui.panel == null && !ui.closing) ui.returnTo = self; if (!Pointing.on || !focused) onFocus?.invoke(focused) } }
             .press(onLong, onTap = { if (Pointing.on) { runCatching { self.requestFocus() }; onFocus?.invoke(true) } }, onClick = onClick)
             .then(if (byMouse) Modifier.hoverable(hover) else Modifier)
             .semantics { selected = chosen; if (label != null) contentDescription = label }

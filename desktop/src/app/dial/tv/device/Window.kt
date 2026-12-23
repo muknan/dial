@@ -19,6 +19,9 @@ import java.io.RandomAccessFile
 
 private interface Dwm : Library { fun DwmSetWindowAttribute(window: Pointer, what: Int, value: IntByReference, size: Int): Int }
 
+/** Every layer of the window in the page's colour, or the part that's new flashes white while the window grows. */
+fun darkInside(c: java.awt.Component) { c.background = Color(0x0C0E12); (c as? java.awt.Container)?.components?.forEach(::darkInside) }
+
 /** The title bar in the page's own colour (older Windows: at least a dark one). */
 fun darkFrame(w: ComposeWindow) {
     runCatching {

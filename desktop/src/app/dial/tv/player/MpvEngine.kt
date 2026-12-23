@@ -9,6 +9,7 @@ import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native
+import com.sun.jna.NativeLibrary
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,7 @@ private interface Mpv : Library {
 /** Plays with mpv, which reads nearly every format there is. Its pictures are drawn like any other, so controls can sit on top. */
 class MpvEngine(private val scope: CoroutineScope) : Engine {
     override var events: Engine.Events? = null
-    private val lib = Native.load("libmpv-2", Mpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
+    private val lib = System.getProperty("compose.application.resources.dir").let { d -> if (d != null) NativeLibrary.addSearchPath("libmpv-2", d) }.let { Native.load("libmpv-2", Mpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")) }
     private val h: Pointer = checkNotNull(lib.mpv_create()) { "mpv didn't start" }
     private val seen = ConcurrentHashMap<String, String>()
     @Volatile private var closing = false
@@ -64,6 +65,8 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
     @Volatile private var entry = -1L
     @Volatile private var code = 0
     @Volatile private var shown = false
+    /** Playing, but nobody has been told, because its first picture is still being drawn. */
+    @Volatile private var unseen = false
     private var live = false
     private var captions = false
 
@@ -97,7 +100,10 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
                     0 -> tell { ended() }
                     4 -> { val c = code; val error = data.getInt(4); entry = -1; Journal.w("The stream stopped: mpv $error, server answer $c"); tell { failed(Failure(c, decoder = error == -16, missing = c == 404 || error == -17)) } }
                 }
-                21 -> if (!shown && entry >= 0) { shown = true; tell { buffering(false); firstFrame() } }
+                21 -> if (!shown && entry >= 0) {
+                    shown = true; val (w, t) = wanted
+                    if (w < 8 || t < 8 || list().none { it.type == "video" && it.selected }) tell { buffering(false); firstFrame() } else { unseen = true; wake.offer(Unit) }
+                }
                 22 -> changed(data.getPointer(0).getString(0), if (data.getInt(8) == STRING) data.getPointer(16).getPointer(0).getString(0, "UTF-8") else null)
             }
         }
@@ -130,7 +136,7 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
             wake.poll(500, TimeUnit.MILLISECONDS)
             val (w, t) = wanted
             val fresh = lib.mpv_render_context_update(ctx) and 1L != 0L
-            if (w < 8 || t < 8 || !shown || (!fresh && last == wanted)) continue
+            if (w < 8 || t < 8 || !shown || (!fresh && !unseen && last == wanted)) continue
             // Rows on 64-byte steps are what mpv draws fastest.
             val row = (w * 4 + 63) / 64 * 64; val need = row.toLong() * t + 64
             val m = room?.takeIf { it.size() >= need } ?: Memory(need).also { room = it }
@@ -139,7 +145,12 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
             if (lib.mpv_render_context_render(ctx, params(17 to size, 18 to format, 19 to stride, 20 to at)) < 0) continue
             last = w to t
             val image = Pixmap.make(ImageInfo(w, t, ColorType.RGB_888X, ColorAlphaType.OPAQUE), Pointer.nativeValue(at), row).use { Image.makeFromPixmap(it) }
-            scope.launch { val old = frame; frame = image; old?.close() }
+            val first = unseen; unseen = false; val about = url
+            scope.launch {
+                if (this@MpvEngine.url != about) return@launch image.close() // drawn just before another one was asked for
+                val old = frame; frame = image; old?.close()
+                if (first) events?.run { buffering(false); firstFrame() }
+            }
         }
         lib.mpv_render_context_set_update_callback(ctx, update, null); lib.mpv_render_context_free(ctx)
     }
@@ -147,7 +158,7 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
     // ---- What the app asks for ----
 
     override fun open(url: String, startAt: Long, live: Boolean) {
-        this.url = url; this.live = live; entry = -1; code = 0; shown = false; seen.clear()
+        this.url = url; this.live = live; entry = -1; code = 0; shown = false; unseen = false; seen.clear()
         set("pause", "no"); set("aid", "auto"); set("sid", if (captions) "auto" else "no")
         command("loadfile", url, "replace", "-1", if (startAt > 0) "start=${startAt / 1000.0}" else "start=none")
     }

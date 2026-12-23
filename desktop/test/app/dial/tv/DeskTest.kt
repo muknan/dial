@@ -78,4 +78,34 @@ class DeskTest {
         s.press(Key.Backspace, 5); s.type("secret"); s.click("Sign in"); s.until("the countries", 15_000) { s.lib.api != null }; s.pause(1500); s.shot("countries")
         s.click("Start watching"); s.until("the channels", 20_000) { s.lib.channels.isNotEmpty() && s.lib.prefs.syncedAt > 0 }; s.pause(1200); s.shot("pick"); assertTrue(s.has("Pick your channels"))
     }
+
+    @Test fun `going from channel to channel never leaves a black picture`() = Stage().use { s ->
+        s.click("Live TV"); s.pause(400); s.click("Sports"); s.pause(500)
+        val picture = Offset(1070f, 160f); val dark = ArrayList<String>()
+        for ((n, wait) in listOf(0L, 0L, 60L, 250L, 600L, 1200L, 0L, 120L).withIndex()) {
+            s.click("TSN ${n % 4 + 1}")
+            var since = 0L; val end = System.currentTimeMillis() + 900 + wait
+            while (System.currentTimeMillis() < end) {
+                if (s.ui { s.play.status == Status.PLAYING } && s.black(picture)) { if (since == 0L) since = System.currentTimeMillis() } else { if (since > 0) dark += "$n: ${System.currentTimeMillis() - since} ms"; since = 0 }
+                Thread.sleep(8)
+            }
+            if (since > 0) dark += "$n: still black"
+        }
+        println("DARK $dark"); s.shot("switched"); assertTrue("$dark", dark.isEmpty())
+    }
+
+    @Test fun `a channel that is off the air says so and offers a way on`() = Stage().use { s ->
+        s.click("Live TV"); s.pause(400); s.click("Sports"); s.pause(500)
+        val c = s.ui { s.lib.channels.first { it.name == "TSN 2" } }; s.provider.dead += c.sources.map { it.streamId }
+        s.click("TSN 2"); assertEquals("TSN 2", s.ui { s.play.channel?.name }); s.pause(900); assertEquals("the one clicked, not the first in the list", "TSN 2", s.ui { s.play.channel?.name }); assertTrue(s.focus(), "TSN 2" in s.focus())
+        s.until("the bad news", 30_000) { s.play.status == Status.FAILED }; s.pause(400); s.shot("dead-corner")
+        s.click("TSN 2"); s.pause(900); s.shot("dead-full"); assertTrue(s.has("Try again")); s.click("Back"); s.pause(500); assertFalse(s.ui { s.play.fullScreen })
+        s.click("TSN 3"); s.until("another channel") { s.play.status == Status.PLAYING }
+    }
+
+    @Test fun `it fits small, tall and wide windows`() {
+        for ((name, w, h) in listOf(Triple("small", 884, 541), Triple("tall", 1000, 1300), Triple("wide", 2560, 1000))) Stage(w, h).use { s ->
+            s.shot("$name-home"); for (t in listOf("Live TV", "Guide", "Movies")) { s.click(t); s.pause(700); s.shot("$name-${t.lowercase().replace(' ', '-')}") }
+        }
+    }
 }

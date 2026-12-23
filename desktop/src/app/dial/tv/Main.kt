@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.WindowPosition
 import app.dial.tv.device.OnlyOne
 import app.dial.tv.device.darkFrame
+import app.dial.tv.device.darkInside
 import app.dial.tv.device.lastPlace
 import app.dial.tv.device.mark
 import java.awt.Dimension
@@ -171,8 +172,12 @@ fun main() {
     val only = OnlyOne(home)
     if (!only.first) return only.callOther()
     Logos.source = { Thread.currentThread().contextClassLoader.getResourceAsStream("logos.txt")!!.bufferedReader() }
+    window(DialPc(home), only)
+}
+
+fun window(app: DialPc, only: OnlyOne) {
+    SingletonImageLoader.setSafe(app::pictures)
     application {
-        val app = remember { DialPc(home).also { a -> SingletonImageLoader.setSafe(a::pictures) } }
         val was = remember { lastPlace(app.store.text("window")) }
         val window = rememberWindowState(if (app.store.bool("windowMax") == true) WindowPlacement.Maximized else WindowPlacement.Floating,
             position = if (was == null) WindowPosition(Alignment.Center) else WindowPosition(was.x.dp, was.y.dp), size = if (was == null) DpSize(1280.dp, 780.dp) else DpSize(was.width.dp, was.height.dp))
@@ -181,8 +186,8 @@ fun main() {
         // Gone at once for the viewer; the place in a movie is still being written down.
         fun close() { open = false; app.playback.stop(); app.scope.launch { delay(500); app.engine.release(); exitApplication() } }
         Window(::close, window, visible = open, title = "Dial", onPreviewKeyEvent = desk::before, onKeyEvent = desk::after) {
-            remember { this.window.apply { minimumSize = Dimension(900, 580); iconImages = listOf(16, 20, 24, 32, 48, 64, 128, 256).map(::mark); background = java.awt.Color(0x0C0E12) } }
-            LaunchedEffect(Unit) { darkFrame(this@Window.window) }
+            remember { this.window.apply { minimumSize = Dimension(900, 580); iconImages = listOf(16, 20, 24, 32, 48, 64, 128, 256).map(::mark); darkInside(this) } }
+            LaunchedEffect(Unit) { darkFrame(this@Window.window); darkInside(this@Window.window) }
             LaunchedEffect(Unit) { while (true) { delay(600); if (withContext(Dispatchers.IO) { only.called() }) { window.isMinimized = false; this@Window.window.toFront(); this@Window.window.requestFocus() } } }
             LaunchedEffect(Unit) {
                 snapshotFlow { Triple(window.placement, window.position, window.size) }.drop(1).collectLatest { (how, at, size) ->

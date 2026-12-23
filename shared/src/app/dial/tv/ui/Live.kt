@@ -1,5 +1,6 @@
 package app.dial.tv.ui
 
+import androidx.compose.runtime.withFrameNanos
 import app.dial.tv.device.Scroller
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,7 +79,8 @@ fun LivePage() {
     LaunchedEffect(ui.inChannels, refocus) {
         if (ui.panel != null) return@LaunchedEffect
         if (ui.inChannels && channels.isEmpty()) { ui.inChannels = false; return@LaunchedEffect }
-        if (ui.inChannels) { rows.show(channels.indexOfFirst { it.key == target }); rowFocus.grab() }
+        // The rows learn which of them is chosen a frame after the page does, and a click changes both at once.
+        if (ui.inChannels) { if (Pointing.on) withFrameNanos { }; rows.show(channels.indexOfFirst { it.key == target }); rowFocus.grab() }
         else { groupList.show(groups.indexOfFirst { it.id == ui.group }); groupFocus.grab() }
     }
     // Moving through categories updates the list once you pause on one, not for every step in between.

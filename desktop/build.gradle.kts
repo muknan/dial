@@ -9,6 +9,15 @@ plugins {
 // The mpv video engine (libmpv-2.dll) isn't in the repo: put its folder in local.properties as dial.mpv.
 val mpv: String? = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) } }.getProperty("dial.mpv")
 
+version = "1.3.0"
+
+abstract class Beside : DefaultTask() {
+    @get:org.gradle.api.tasks.InputFiles abstract val from: ConfigurableFileCollection
+    @get:org.gradle.api.tasks.OutputDirectory abstract val destinationDirectory: DirectoryProperty
+    @org.gradle.api.tasks.TaskAction fun copy() { val to = destinationDirectory.get().dir("windows").asFile; to.mkdirs(); from.files.filter { it.exists() }.forEach { it.copyTo(to.resolve(it.name), true) } }
+}
+val engine = tasks.register<Beside>("engine") { mpv?.let { from.from("$it/libmpv-2.dll") }; destinationDirectory = layout.buildDirectory.dir("beside") }
+
 kotlin { jvmToolchain(21) }
 sourceSets {
     main { kotlin.srcDirs("src", "../shared/src"); resources.srcDirs("../shared/assets") }
@@ -44,7 +53,21 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "app.dial.tv.MainKt"
-        mpv?.let { jvmArgs += "-Djna.library.path=$it" }
-        jvmArgs += listOf("-Xmx768m", "-Ddial.version=1.3")
+        jvmArgs += listOf("-Xmx768m", "-Ddial.version=$version")
+        nativeDistributions {
+            packageName = "Dial"; packageVersion = "$version"; description = "Dial"; vendor = "Dial"
+            // Beside the program: the video engine. Java's own parts: only the ones it uses.
+            appResourcesRootDir = engine.map { it.destinationDirectory.get() }
+            modules("java.sql", "java.naming", "jdk.unsupported", "jdk.crypto.ec")
+            windows { iconFile = file("dial.ico") }
+        }
+        buildTypes.release.proguard.isEnabled = false
     }
+}
+
+// The packaged program on a pretend provider: -Pdial.exe, -Pdial.clips, -Pdial.seconds.
+tasks.register<JavaExec>("tryOut") {
+    classpath = sourceSets.test.get().runtimeClasspath; mainClass = "app.dial.tv.TryKt"
+    mpv?.let { systemProperty("jna.library.path", it) }
+    args(listOf("dial.exe", "dial.clips", "dial.seconds").map { providers.gradleProperty(it).getOrElse("") })
 }
