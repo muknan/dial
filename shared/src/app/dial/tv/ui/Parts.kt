@@ -1,5 +1,9 @@
 package app.dial.tv.ui
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import app.dial.tv.device.Press
 import app.dial.tv.device.first
 import app.dial.tv.device.held
@@ -144,9 +148,9 @@ private fun Modifier.drawWithPainter(p: androidx.compose.ui.graphics.painter.Pai
 private val okKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA)
 
 /** OK and hold-OK on a remote. A key-up that began on another screen is ignored, so one press never does two things. */
-fun Modifier.press(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
+fun Modifier.press(onLong: (() -> Unit)? = null, taps: Boolean = true, onTap: () -> Unit = {}, onClick: () -> Unit): Modifier = composed {
     val click by rememberUpdatedState(onClick)
-    val long by rememberUpdatedState(onLong)
+    val long by rememberUpdatedState(onLong); val tap by rememberUpdatedState(onTap)
     var down by remember { mutableStateOf(false) }
     onKeyEvent { e ->
         if (e.meaning == Press.MENU && long != null) { if (e.type == KeyEventType.KeyUp) long?.invoke(); return@onKeyEvent true }
@@ -157,36 +161,43 @@ fun Modifier.press(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier 
             e.type == KeyEventType.KeyUp && down -> { down = false; click() }
         }
         true
-    }.pointerInput(Unit) { detectTapGestures(onLongPress = { long?.invoke() }, onTap = { click() }) }
+    }.then(if (!taps) Modifier else Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = if (byMouse) null else ({ long?.invoke() }), onTap = { tap(); click() }) })
+        .then(if (!byMouse) Modifier else Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed && long != null && e.changes.none { it.isConsumed }) { e.changes.forEach { it.consume() }; tap(); long?.invoke() } } } })
         .semantics(mergeDescendants = true) { role = Role.Button; onClick { click(); true }; if (long != null) onLongClick { long?.invoke(); true } }
 }
 
-/** Anything the remote can land on. Focus is a light surface with dark text: readable from a couch, with no guessing. */
+/**
+ * Anything the remote can land on. Focus is a light surface with dark text: readable from a couch, with no guessing.
+ * Under a mouse things only lift a shade; [main] marks the one button a page is about, which is light then.
+ */
 @Composable
 fun Pressable(
     onClick: () -> Unit, modifier: Modifier = Modifier, onLong: (() -> Unit)? = null, shape: Shape = round, rest: Color = Color.Transparent,
-    focus: FocusRequester? = null, grow: Float = 1f, chosen: Boolean = false, label: String? = null, enabled: Boolean = true,
+    focus: FocusRequester? = null, grow: Float = 1f, chosen: Boolean = false, label: String? = null, enabled: Boolean = true, main: Boolean = false,
     onFocus: ((Boolean) -> Unit)? = null, content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val ui = LocalUi.current; val self = remember { FocusRequester() }
-    val scale by animateFloatAsState(if (focused) grow else 1f, tween(140), label = "grow")
+    val hover = remember { MutableInteractionSource() }; val over = byMouse && hover.collectIsHoveredAsState().value && Pointing.on
+    val lit = if (Pointing.on) main else focused
+    val scale by animateFloatAsState(if (over || focused && !Pointing.on) grow else 1f, tween(140), label = "grow")
     Box(
         modifier.then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
             .focusRequester(self)
             .onFocusChanged { if (it.isFocused != focused) { focused = it.isFocused; if (focused && ui.panel == null && !ui.closing) ui.returnTo = self; onFocus?.invoke(it.isFocused) } }
-            .press(onLong, onClick)
+            .press(onLong, onTap = { if (Pointing.on) { runCatching { self.requestFocus() }; onFocus?.invoke(true) } }, onClick = onClick)
+            .then(if (byMouse) Modifier.hoverable(hover) else Modifier)
             .semantics { selected = chosen; if (label != null) contentDescription = label }
             .focusable(enabled, remember { MutableInteractionSource() })
-            .graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape).background(if (focused) Ink.paper else rest, shape),
+            .graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape).background(if (lit) (if (over) Color.White else Ink.paper) else if (over) (if (rest == Ink.raised) Ink.line else Ink.raised) else rest, shape),
     ) {
-        CompositionLocalProvider(LocalInk provides if (focused) Ink.page else Ink.text, LocalSoft provides if (focused) Color(0xFF4A4D55) else Ink.soft) { content(focused) }
+        CompositionLocalProvider(LocalInk provides if (lit) Ink.page else Ink.text, LocalSoft provides if (lit) Color(0xFF4A4D55) else Ink.soft) { content(lit) }
     }
 }
 
 @Composable
-fun Btn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, focus: FocusRequester? = null, busy: Boolean = false, on: Boolean = false, onFocus: ((Boolean) -> Unit)? = null) =
-    Pressable({ if (!busy) onClick() }, modifier.height(40.dp), rest = Ink.raised, focus = focus, chosen = on, onFocus = onFocus) { focused ->
+fun Btn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, focus: FocusRequester? = null, busy: Boolean = false, on: Boolean = false, main: Boolean = false, onFocus: ((Boolean) -> Unit)? = null) =
+    Pressable({ if (!busy) onClick() }, modifier.height(40.dp), rest = Ink.raised, focus = focus, chosen = on, main = main, onFocus = onFocus) { focused ->
         Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
             if (busy) Ring() else if (icon != null) Glyph(icon, size = 19.dp, tint = if (on && !focused) Ink.live else LocalInk.current)
             Txt(text, style = Type.item)
@@ -274,7 +285,7 @@ fun PictureCard(url: String, name: String, width: Dp, height: Dp, onClick: () ->
         }
         if (under != null) {
             Spacer(Modifier.height(9.dp))
-            Txt(name, style = Type.small, color = if (f) Ink.text else Ink.soft, weight = FontWeight.Medium)
+            Txt(name, style = Type.small, color = if (f && !Pointing.on) Ink.text else Ink.soft, weight = FontWeight.Medium)
             if (under.isNotEmpty()) Txt(under, style = Type.small, color = Ink.faint)
         }
     }

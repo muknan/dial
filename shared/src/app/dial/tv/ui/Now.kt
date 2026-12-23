@@ -116,7 +116,7 @@ fun Featured(picks: List<NowItem>, focus: FocusRequester?, onFocus: () -> Unit) 
             if (about.isNotEmpty()) Txt(about, Modifier.padding(top = 6.dp).width(380.dp), Type.small, Ink.faint, lines = 3)
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn("Watch", { ui.watch(c) }, icon = Icons2.Play, focus = watch, onFocus = { if (it) onFocus() })
+                Btn("Watch", { ui.watch(c) }, icon = Icons2.Play, focus = watch, main = true, onFocus = { if (it) onFocus() })
                 if (picks.size > 1) Btn("Something else", { ui.pick = picks[(i + 1) % picks.size].channel.key }, icon = Icons2.Next, onFocus = { if (it) onFocus() })
             }
         }

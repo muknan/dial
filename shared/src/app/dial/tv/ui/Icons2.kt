@@ -31,7 +31,15 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Backspace
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.SpaceBar
 
 /** One icon per meaning, used the same everywhere. */
@@ -42,4 +50,6 @@ object Icons2 {
     val Play = i.PlayArrow; val Pause = i.Pause; val Bell = i.Notifications; val Sound = i.Audiotrack; val Captions = i.ClosedCaption; val Picture = i.AspectRatio
     val Sleep = i.Bedtime; val Info = i.Info; val Last = i.History; val Next = i.SkipNext; val Previous = i.SkipPrevious; val Check = i.Check; val Mic = i.Mic
     val Trailer = i.Theaters; val Speed = i.FastForward; @Suppress("DEPRECATION") val Delete = i.Backspace; val Space = i.SpaceBar; val Fix = i.Healing; val Remote = i.SettingsRemote
+    val Back = Icons.AutoMirrored.Rounded.ArrowBack; val Close = i.Close; val Loud = Icons.AutoMirrored.Rounded.VolumeUp; val Mute = Icons.AutoMirrored.Rounded.VolumeOff
+    val Wide = i.Fullscreen; val Narrow = i.FullscreenExit; val Earlier = i.ChevronLeft; val Later = i.ChevronRight
 }

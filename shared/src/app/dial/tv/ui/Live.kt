@@ -1,5 +1,6 @@
 package app.dial.tv.ui
 
+import app.dial.tv.device.Scroller
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -100,7 +101,7 @@ fun LivePage() {
                     Column {
                         if (g.section.isNotEmpty() && groups.getOrNull(i - 1)?.section != g.section) Txt(g.section, Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp), Type.small, Ink.faint)
                         val here = g.id == group
-                        Pressable({ ui.group = g.id; if (ui.channelsIn(g.id).isNotEmpty()) ui.inChannels = true else if (g.id == "fav") ui.open(Page.Favourites) else ui.say("Nothing here yet.") }, Modifier.fillMaxWidth().height(38.dp), rest = if (here && ui.inChannels) Ink.raised else Color.Transparent,
+                        Pressable({ ui.group = g.id; if (ui.channelsIn(g.id).isNotEmpty()) ui.inChannels = !Pointing.on else if (g.id == "fav") ui.open(Page.Favourites) else ui.say("Nothing here yet.") }, Modifier.fillMaxWidth().height(38.dp), rest = if (here && (ui.inChannels || Pointing.on)) Ink.raised else Color.Transparent,
                             focus = if (here) groupFocus else null, chosen = here, onFocus = { if (it) touched = g.id }) { focused ->
                             Txt(g.label, Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp), Type.item, if (focused) Ink.page else if (here) Ink.text else Ink.soft)
                         }
@@ -111,27 +112,33 @@ fun LivePage() {
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f).fillMaxHeight().onArrow(Key.DirectionLeft) { ui.inChannels = false; true }.onArrow(Key.DirectionRight) { true }) {
             if (channels.isEmpty()) Box(Modifier.padding(top = 70.dp, start = 12.dp)) {
-                if (group == "fav") Empty("No favourites yet", "Press OK to pick the channels you watch most. They'll be here and first on Home. You can also hold OK on any channel.") else Empty("Nothing here right now", "Pick another category on the left.")
+                if (group == "fav") Empty("No favourites yet", (if (byRemote) "Press OK to pick" else "Pick") + " the channels you watch most. They'll be here and first on Home. You can also ${Say.hold("any channel")}.", action = if (byRemote) null else ({ Btn("Pick your channels", { ui.open(Page.Favourites) }, icon = Icons2.Star, main = true) })) else Empty("Nothing here right now", "Pick another category on the left.")
             } else Pivoted(.35f) {
+                Scroller(rows)
                 LazyColumn(Modifier.fillMaxSize().focusGroup(), rows, contentPadding = PaddingValues(top = edgeY, bottom = edgeY), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(channels, { _, c -> c.key }) { _, c ->
                         ChannelRow(c, if (c.key == target) rowFocus else null, playing = ui.play.channel?.key == c.key && !ui.nothingPlaying, onFocus = { ui.channelIn[group] = c.key; if (!ui.inChannels) ui.inChannels = true },
-                            onLong = { ui.channelMenu(c, group) }) { ui.watch(c, channels) }
+                            onLong = { ui.channelMenu(c, group) }, here = c.key == target && ui.inChannels) {
+                            // With a mouse the first click plays it in the corner and the next one fills the screen.
+                            if (Pointing.on && lib.prefs.preview && ui.play.channel?.key != c.key) ui.play.live(c) else ui.watch(c, channels)
+                        }
                     }
                 }
             }
         }
         Spacer(Modifier.width(20.dp))
-        Side(current, Modifier.width(if (tight) 240.dp else 286.dp).fillMaxHeight().padding(top = edgeY, bottom = edgeY))
+        // Browsing other lists with the mouse leaves what's playing, and its story, where they are.
+        val shown = if (Pointing.on && !ui.inChannels) ui.play.channel ?: current else current
+        Side(shown, { shown?.let { ui.watch(it, channels.takeIf { l -> it in l }.orEmpty()) } }, Modifier.width(if (tight) 240.dp else 286.dp).fillMaxHeight().padding(top = edgeY, bottom = edgeY))
     }
 }
 
 /** A channel in any list: number, logo, name, and what's on with how far along it is. */
 @Composable
-fun ChannelRow(c: Channel, focus: FocusRequester?, playing: Boolean = false, onFocus: () -> Unit = {}, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun ChannelRow(c: Channel, focus: FocusRequester?, playing: Boolean = false, onFocus: () -> Unit = {}, onLong: (() -> Unit)? = null, here: Boolean = false, onClick: () -> Unit) {
     val lib = LocalUi.current.lib
     val now = lib.nowOn(c)
-    Pressable(onClick, Modifier.fillMaxWidth().height(58.dp), onLong, focus = focus, label = facts("${c.number}".takeIf { c.number > 0 }, c.name, now?.title), onFocus = { if (it) onFocus() }) { focused ->
+    Pressable(onClick, Modifier.fillMaxWidth().height(58.dp), onLong, rest = if (here && Pointing.on) Ink.raised else Color.Transparent, focus = focus, label = facts("${c.number}".takeIf { c.number > 0 }, c.name, now?.title), onFocus = { if (it) onFocus() }) { focused ->
         Row(Modifier.fillMaxSize().padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(38.dp), Alignment.Center) { if (playing) Glyph(Icons2.Play, size = 17.dp, tint = Ink.live) else if (c.number > 0) Txt("${c.number}", style = Type.number, color = if (focused) Color(0xFF4A4D55) else Ink.faint, size = 12.sp) }
             Logo(c.logo, c.mark, Modifier.size(60.dp, 36.dp), focused)
@@ -150,13 +157,13 @@ fun ChannelRow(c: Channel, focus: FocusRequester?, playing: Boolean = false, onF
 
 /** The right side of Live TV: the moving picture, and the story around it. */
 @Composable
-private fun Side(c: Channel?, modifier: Modifier) {
+private fun Side(c: Channel?, open: () -> Unit, modifier: Modifier) {
     val ui = LocalUi.current; val lib = ui.lib; val play = ui.play
     Column(modifier) {
         StatusLine(Modifier.align(Alignment.End))
         Spacer(Modifier.height(8.dp))
         val mine = c != null && play.channel?.key == c.key
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).onGloballyPositioned { ui.preview = it.boundsInRoot() }, Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9).onGloballyPositioned { ui.preview = it.boundsInRoot() }.then(if (byRemote) Modifier else Modifier.press(onClick = open)), Alignment.Center) {
             val showing = play.item != null && play.status in setOf(Status.PLAYING, Status.WAITING) && (mine || !ui.inChannels)
             if (!showing && c != null) Box(Modifier.fillMaxSize().background(Ink.sheet), Alignment.Center) {
                 Logo(c.logo, c.mark, Modifier.size(120.dp, 68.dp), size = 18.sp)
@@ -164,10 +171,11 @@ private fun Side(c: Channel?, modifier: Modifier) {
                     when {
                         mine && play.status == Status.FAILED -> Txt(play.problem.orEmpty(), style = Type.small, color = Ink.soft, lines = 3)
                         mine && play.status == Status.OPENING -> Busy("Opening…")
-                        !lib.prefs.preview -> Txt("Press OK to watch", style = Type.small, color = Ink.faint)
+                        !lib.prefs.preview || !byRemote && !mine -> Txt("${Say.press} to watch", style = Type.small, color = Ink.faint)
                     }
                 }
             }
+            if (showing && !byRemote) Glyph(Icons2.Wide, Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xB3000000)).padding(5.dp), tint = Ink.paper)
         }
         if (c == null) return@Column
         Spacer(Modifier.height(16.dp))
@@ -198,6 +206,6 @@ private fun Side(c: Channel?, modifier: Modifier) {
         }
         Spacer(Modifier.weight(1f))
         val hint by remember { derivedStateOf { ui.inChannels } }
-        if (hint) Txt("Hold OK for more", style = Type.small, color = Ink.faint, weight = FontWeight.Normal)
+        if (hint) Txt(if (byRemote) "Hold OK for more" else "Click the picture for full screen. ${Say.more("a channel")} for more.", style = Type.small, color = Ink.faint, weight = FontWeight.Normal, lines = 2)
     }
 }

@@ -1,5 +1,14 @@
 package app.dial.tv.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.BasicTextField
+import app.dial.tv.device.Scroller
 import app.dial.tv.device.Device
 import app.dial.tv.device.OnBack
 import app.dial.tv.device.Press
@@ -23,7 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -85,6 +93,32 @@ fun SearchPage() {
     LaunchedEffect(refocus) { if (ui.panel == null) { if (query.trim() == asked && found?.place(at) != null) back.grab() else first.grab() } }
     val speak = rememberVoice("Say a channel, team, movie or show") { ui.query = it }
 
+    val follow: @Composable () -> Unit = {
+        if (query.trim().length >= 3) {
+            val w = query.trim(); val on = lib.follows.any { it.equals(w, true) }
+            Btn(if (on) "Following" else "Follow “${w.take(14)}${if (w.length > 14) "…" else ""}”", { val name = lib.follows.firstOrNull { it.equals(w, true) } ?: w.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }; lib.follow(name, !on); ui.say(if (on) "$name is no longer on Home." else "$name now has its own row on Home.") }, Modifier.onArrow(Key.DirectionRight) { runCatching { answers.requestFocus() }; true }, icon = if (on) Icons2.Star else Icons2.StarOff, on = on)
+            Txt("Puts its games and episodes on Home.", Modifier.padding(top = 7.dp, start = 2.dp), Type.small, Ink.faint)
+        }
+    }
+    val results: @Composable () -> Unit = {
+        val r = found
+        when {
+            r == null -> Ideas()
+            r.none -> Empty("Nothing found for “$asked”", "Check the spelling, or try fewer letters.", Modifier.padding(top = 4.dp, start = 6.dp))
+            else -> Answers(r, asked, at, back, ::on)
+        }
+    }
+    if (!byRemote) {
+        Column(Modifier.fillMaxSize().padding(start = 20.dp, top = edgeY)) {
+            Row(Modifier.fillMaxWidth().height(66.dp).padding(end = edgeX), Arrangement.spacedBy(16.dp), Alignment.Top) {
+                SearchBox(first, Modifier.width(420.dp)); Column(Modifier.weight(1f)) { follow() }; StatusLine()
+            }
+            Spacer(Modifier.height(4.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) { results() }
+        }
+        return
+    }
+
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = edgeY).onPreviewKeyEvent { e ->
         // A real keyboard or a phone remote types straight into the search.
         val c = e.typed
@@ -96,20 +130,11 @@ fun SearchPage() {
             if (speak != null) { Btn("Speak", { runCatching { speak() }.onFailure { ui.say("Voice search isn't available on this ${Device.kind}.") } }, icon = Icons2.Mic); Spacer(Modifier.height(10.dp)) }
             Keys(first, { ui.query += it }, { ui.query = ui.query.dropLast(1) }, { ui.query = "" })
             Spacer(Modifier.height(14.dp))
-            if (query.trim().length >= 3) {
-                val w = query.trim(); val on = lib.follows.any { it.equals(w, true) }
-                Btn(if (on) "Following" else "Follow “${w.take(14)}${if (w.length > 14) "…" else ""}”", { val name = lib.follows.firstOrNull { it.equals(w, true) } ?: w.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }; lib.follow(name, !on); ui.say(if (on) "$name is no longer on Home." else "$name now has its own row on Home.") }, Modifier.onArrow(Key.DirectionRight) { runCatching { answers.requestFocus() }; true }, icon = if (on) Icons2.Star else Icons2.StarOff, on = on)
-                Txt("Puts its games and episodes on Home.", Modifier.padding(top = 7.dp, start = 2.dp), Type.small, Ink.faint)
-            }
+            follow()
         }
         Spacer(Modifier.width(28.dp))
-        val r = found
         Box(Modifier.weight(1f).fillMaxHeight().focusRequester(answers).focusGroup()) {
-            when {
-                r == null -> Ideas()
-                r.none -> Empty("Nothing found for “$asked”", "Check the spelling, or try fewer letters.", Modifier.padding(top = 4.dp, start = 6.dp))
-                else -> Answers(r, asked, at, back, ::on)
-            }
+            results()
         }
     }
 }
@@ -131,6 +156,22 @@ private fun Answers(r: Results, asked: String, at: String?, back: FocusRequester
     }
 }
 
+/** A box to type in, for devices with a real keyboard or one on the glass. */
+@Composable
+private fun SearchBox(focus: FocusRequester, modifier: Modifier) {
+    val ui = LocalUi.current; val manager = LocalFocusManager.current
+    var box by remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
+    if (box.text != ui.query) box = TextFieldValue(ui.query, TextRange(ui.query.length))
+    BasicTextField(box, { box = it; ui.query = it.text }, modifier.focusRequester(focus).onArrow(Key.DirectionDown) { manager.moveFocus(FocusDirection.Down) }.semantics { contentDescription = "Search" },
+        textStyle = Type.item.copy(color = Ink.text), singleLine = true, cursorBrush = SolidColor(Ink.live)) { inner ->
+        Row(Modifier.fillMaxWidth().height(44.dp).clip(round).background(Ink.raised).padding(start = 14.dp, end = 3.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Glyph(Icons2.Search, tint = Ink.soft)
+            Box(Modifier.weight(1f)) { if (box.text.isEmpty()) Txt("Channel, team, movie or show", style = Type.item, color = Ink.faint); inner() }
+            if (box.text.isNotEmpty()) Round(Icons2.Close, "Clear") { ui.query = ""; runCatching { focus.requestFocus() } }
+        }
+    }
+}
+
 /** Before anything is typed: what search can find, and a few good places to start. */
 @Composable
 private fun Ideas() {
@@ -149,7 +190,7 @@ private fun Ideas() {
 private fun Row1(title: String, fresh: String = "", start: Int = 0, items: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Column {
     val lead = with(LocalDensity.current) { 6.dp.toPx() }
     Txt(title, Modifier.padding(start = 6.dp, top = 6.dp, bottom = 11.dp), Type.heading)
-    Pivoted(0f, lead) { LazyRow(Modifier.fillMaxWidth().focusGroup(), remember(fresh) { LazyListState(start) }, contentPadding = PaddingValues(start = 6.dp, end = edgeX, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = items) }
+    Pivoted(0f, lead) { SideRow(Modifier.fillMaxWidth().focusGroup(), remember(fresh) { LazyListState(start) }, contentPadding = PaddingValues(start = 6.dp, end = edgeX, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = items) }
 }
 
 @Composable
@@ -174,7 +215,7 @@ private class Setting(val id: String, val label: String, val value: String = "",
 fun SettingsPage() {
     val ui = LocalUi.current; val lib = ui.lib; val p = lib.prefs; val refocus = LocalRefocus.current
     var countries by remember { mutableStateOf(false) }
-    if (countries) { Countries(first = false) { countries = false; ui.say("Your channels are sorted again.") }; OnBack { countries = false }; return }
+    if (countries) { Countries(first = false, cancel = { countries = false }) { countries = false; ui.say("Your channels are sorted again.") }; OnBack { countries = false }; return }
     fun onOff(b: Boolean) = if (b) "On" else "Off"
     fun <T> pick(title: String, say: String, options: List<Pair<T, String>>, now: T, set: (T) -> Unit) = ui.ask(Panel(title, say, options.map { (v, l) -> Choice(l, chosen = v == now) { set(v) } }))
     fun resort(then: () -> Unit) { then(); lib.refreshInBackground() }
@@ -184,7 +225,7 @@ fun SettingsPage() {
         add(Setting("pick", "Pick your channels", facts(if (lib.chosen.isEmpty()) null else count(lib.chosen.size, "list"), if (lib.favs.isEmpty()) null else count(lib.favs.size, "favourite")).ifEmpty { "None yet" }, "Ready-made lists such as Sports and Movies, and your favourites.") { ui.open(Page.Favourites) })
         add(Setting("region", "Your part of Canada", p.region?.label ?: "Not set", "Puts your local stations and regional sports first.") { pick("Your part of Canada", "Local stations and regional sports feeds from here come first.", Region.entries.map { it to it.label } + (null to "Not set"), p.region) { r -> resort { p.region = r } } })
         add(Setting("hidden", "Hidden channels", if (lib.hidden.isEmpty()) "None" else count(lib.hidden.size, "channel"), "Pick one to bring it back.") {
-            if (lib.hidden.isEmpty()) ui.say("No channels are hidden. Hold OK on a channel to hide it.")
+            if (lib.hidden.isEmpty()) ui.say("No channels are hidden. ${Say.more("a channel")} to hide it.")
             else ui.ask(Panel("Hidden channels", "Pick one to bring it back.", listOf(Choice("Bring all back") { lib.unhideAll(); ui.say("All channels are back.") }) + lib.hidden.mapNotNull(lib.byKey::get).map { c -> Choice(c.name, Places.named(c.place)) { lib.hide(c.key, false); ui.say("${c.name} is back.") } }, start = 0))
         })
         add(Setting("following", "Following", if (lib.follows.isEmpty()) "Nothing yet" else lib.follows.joinToString(", "), "Teams and shows with their own row on Home.") {
@@ -196,9 +237,9 @@ fun SettingsPage() {
         add(Setting("captions", "Captions", onOff(p.captions), "Turned on whenever a channel or movie has them.") { p.captions = !p.captions })
         add(Setting("auto", "Play the next episode", onOff(p.autoNext)) { p.autoNext = !p.autoNext })
         add(Setting("large", "Larger text", onOff(p.largeText), "Makes everything on screen a little bigger.", "Screen and help") { p.largeText = !p.largeText })
-        add(Setting("remote", "How the remote works", "", "What each button does in Dial.") { ui.open(Page.Remote) })
+        add(Setting("remote", if (byRemote) "How the remote works" else if (byMouse) "Mouse and keyboard" else "How to get around", "", if (byRemote) "What each button does in Dial." else "Shortcuts worth knowing.") { ui.open(Page.Remote) })
         add(Setting("pictures", "Pictures for what's on", onOff(p.webPictures), "Looks up the name of a show on TVmaze, a free TV database, when your provider has no picture for it.") { p.webPictures = !p.webPictures; lib.covers.forget() })
-        add(Setting("tvhome", "Show on the ${Device.kind}'s home screen", onOff(p.onTvHome), "Your channels and what you're halfway through, outside Dial.") { p.onTvHome = !p.onTvHome })
+        if (byRemote) add(Setting("tvhome", "Show on the ${Device.kind}'s home screen", onOff(p.onTvHome), "Your channels and what you're halfway through, outside Dial.") { p.onTvHome = !p.onTvHome })
         add(Setting("start", "When Dial opens", if (p.startOnLastChannel) "Last channel" else "Home", section = "Guide and start") { p.startOnLastChannel = !p.startOnLastChannel })
         add(Setting("shift", "Guide times", if (p.guideShift == 0) "As sent by your provider" else "%+.1f hours".format(p.guideShift / 60f).replace(".0", ""), "Fix a guide that runs early or late. The ${Device.kind}'s own time is ${clock(lib.now)}.") {
             pick("Guide times", "If a 7:00 show is listed at 6:00, choose +1 hour.", (-8..8).map { it * 60 to if (it == 0) "As sent by your provider" else "%+d %s".format(it, if (it == 1 || it == -1) "hour" else "hours") }, p.guideShift) { lib.shiftGuide(it) }
@@ -216,7 +257,8 @@ fun SettingsPage() {
     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = edgeX, top = edgeY)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Settings", style = Type.display); StatusLine() }
         Spacer(Modifier.height(12.dp))
-        Pivoted(.4f) {
+        Pivoted(.4f) { Box {
+            Scroller(state)
             LazyColumn(Modifier.width(680.dp).fillMaxHeight().focusGroup(), state, contentPadding = PaddingValues(bottom = 50.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(all, { _, x -> x.id }) { _, x ->
                     Column {
@@ -230,7 +272,7 @@ fun SettingsPage() {
                     }
                 }
             }
-        }
+        } }
     }
 }
 

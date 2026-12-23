@@ -1,9 +1,16 @@
 package app.dial.tv.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.detectTapGestures
 import app.dial.tv.device.OnBack
 import app.dial.tv.device.Press
 import app.dial.tv.device.first
-import app.dial.tv.device.press
+import app.dial.tv.device.shortcut
+import app.dial.tv.device.hideCursor
+import app.dial.tv.device.Scroller
 import app.dial.tv.device.typed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -29,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,25 +86,26 @@ fun PlayerScreen() {
     var stats by remember { mutableStateOf(false) }
     var seekTo by remember { mutableLongStateOf(-1L) }
     var seekRun by remember { mutableIntStateOf(0) }
+    var pointed by remember { mutableStateOf(false) } // the controls are up because the mouse moved, not because of a key
     val stage = remember { FocusRequester() }; val controls = remember { FocusRequester() }; val listFocus = remember { FocusRequester() }
     val failed = play.status == Status.FAILED
     val last = (play.item as? Item.Show)?.let { it.index + 1 < it.episodes.size && play.duration > 60_000 && play.duration - play.position < 30_000 && lib.prefs.autoNext } == true
 
-    LaunchedEffect(over, refocus, failed, last) {
+    LaunchedEffect(over, refocus, failed, last, pointed) {
         if (ui.panel != null) return@LaunchedEffect
-        when { failed && over != Over.LIST -> controls.grab(); over == Over.CONTROLS -> controls.grab(); over == Over.LIST -> listFocus.grab(); else -> stage.grab() }
+        when { failed && over != Over.LIST -> controls.grab(); over == Over.CONTROLS && !pointed -> controls.grab(); over == Over.LIST -> listFocus.grab(); else -> stage.grab() }
     }
     LaunchedEffect(over, touch, play.status, play.paused) {
         if (over == Over.NONE || over == Over.LIST || play.paused || play.status != Status.PLAYING) return@LaunchedEffect
-        delay(if (over == Over.CONTROLS) 8000 else 4500); if (ui.panel == null) over = Over.NONE
+        delay(if (pointed) 3000 else if (over == Over.CONTROLS) 8000 else 4500); if (ui.panel == null) over = Over.NONE
     }
     LaunchedEffect(play.channel?.key, (play.item as? Item.Show)?.index) { if (over != Over.LIST) over = Over.BAR; seekTo = -1 }
     // The movie ended or the sleep timer ran out: nothing is left to watch here.
     LaunchedEffect(play.item == null) { if (play.item == null) ui.exitFull() }
-    OnBack(ui.panel == null && (digits.isNotEmpty() || over == Over.LIST || over == Over.CONTROLS)) { digits = ""; over = Over.NONE }
+    OnBack(ui.panel == null && (digits.isNotEmpty() || over == Over.LIST || over == Over.CONTROLS && !pointed)) { digits = ""; over = Over.NONE }
     LaunchedEffect(digits) { if (digits.isNotEmpty()) { delay(1600); digits.toIntOrNull()?.let(ui::byNumber); digits = "" } }
     LaunchedEffect(seekTo) { if (seekTo >= 0) { delay(450); play.seek(seekTo); seekTo = -1; seekRun = 0 } }
-    LaunchedEffect(Unit) { if (!lib.prefs.seenPlayerHint && live) { delay(1200); ui.say("Up and down change the channel. Left shows the list, OK shows more."); lib.prefs.seenPlayerHint = true } }
+    LaunchedEffect(Unit) { if (!lib.prefs.seenPlayerHint && live && byRemote) { delay(1200); ui.say("Up and down change the channel. Left shows the list, OK shows more."); lib.prefs.seenPlayerHint = true } }
 
     fun nudge(dir: Int) {
         // Holding the key travels further each step; the stream only moves once, when you let go.
@@ -106,9 +113,22 @@ fun PlayerScreen() {
         seekRun++; seekTo = ((if (seekTo >= 0) seekTo else play.position) + dir * step).coerceIn(0, (play.duration - 2000).coerceAtLeast(0)); if (over == Over.NONE) over = Over.BAR
     }
 
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-        val k = e.press; val down = e.type == KeyEventType.KeyDown; val first = e.first
+    fun show() { if (over != Over.LIST) { over = Over.CONTROLS; pointed = true }; touch++ }
+    val hands = if (byRemote) Modifier else Modifier.hideCursor(over == Over.NONE).pointerInput(Unit) {
+        awaitPointerEventScope {
+            var at = Offset.Unspecified
+            while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); val to = e.changes.first().position; if (e.type == PointerEventType.Press || e.type == PointerEventType.Move && at != Offset.Unspecified && to != at) show(); at = to }
+        }
+    }.pointerInput(Unit) {
+        awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Scroll && e.changes.none { it.isConsumed }) { play.loud(play.volume - e.changes.first().scrollDelta.y * .05f); show() } } }
+    }.pointerInput(Unit) {
+        detectTapGestures(onDoubleTap = { ui.window?.let { it.wide(!it.wide) } }, onTap = { if (over == Over.LIST) over = Over.NONE else if (play.status != Status.FAILED && play.status != Status.OPENING) { play.togglePause(); show() } })
+    }
+
+    Box(Modifier.fillMaxSize().then(hands).onPreviewKeyEvent { e ->
+        val k = e.shortcut; val down = e.type == KeyEventType.KeyDown; val first = e.first
         touch++
+        if (pointed && down && k in setOf(Press.UP, Press.DOWN, Press.LEFT, Press.RIGHT, Press.OK, Press.MENU)) { pointed = false; if (over == Over.CONTROLS) over = Over.BAR }
         // Keys that mean the same thing whatever is showing.
         when (k) {
             Press.CHANNEL_UP -> { if (down && live) { over = Over.BAR; ui.step(1) }; return@onPreviewKeyEvent live }
@@ -122,6 +142,8 @@ fun PlayerScreen() {
             Press.REWIND -> { if (down && !live) nudge(-1); return@onPreviewKeyEvent true }
             Press.NEXT -> { if (down && first) if (live) ui.step(1) else play.next(); return@onPreviewKeyEvent true }
             Press.PREVIOUS -> { if (down && first) if (live) ui.step(-1) else play.previous(); return@onPreviewKeyEvent true }
+            Press.MUTE -> { if (down && first) { play.mute(); show() }; return@onPreviewKeyEvent true }
+            Press.WIDE -> { if (down && first) ui.window?.let { it.wide(!it.wide) }; return@onPreviewKeyEvent true }
             Press.INFO -> { if (down && first) over = if (over == Over.NONE) Over.BAR else Over.NONE; return@onPreviewKeyEvent true }
             Press.MENU -> { if (down && first) over = Over.CONTROLS; return@onPreviewKeyEvent true }
             Press.DIGIT -> if (live) { if (down && first && digits.length < 5) digits += e.typed; return@onPreviewKeyEvent true }
@@ -157,11 +179,12 @@ fun PlayerScreen() {
         AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(130)), exit = fadeOut(tween(220))) {
             Column(Modifier.fillMaxWidth().onSizeChanged { tall = it.height }.background(Brush.verticalGradient(0f to Color.Transparent, .15f to Color(0x380C0E12), .35f to Color(0xA80C0E12), .6f to Color(0xDB0C0E12), 1f to Color(0xF50C0E12))).padding(start = edgeX, end = edgeX, top = 90.dp, bottom = edgeY)) {
                 if (failed) { Txt(play.problem.orEmpty(), Modifier.width(620.dp).padding(bottom = 14.dp), Type.title, lines = 3) }
-                if (live) LiveBar(play.channel) else VodBar(seekTo)
+                if (live) LiveBar(play.channel) else VodBar(seekTo) { seekTo = it; touch++ }
                 if (over == Over.CONTROLS || failed) { Spacer(Modifier.height(18.dp)); Controls(controls, failed, stats, { stats = it }) { over = Over.LIST } }
             }
         }
         if (last && over == Over.NONE) NextUp()
+        if (!byRemote) AnimatedVisibility(over == Over.CONTROLS && pointed || failed, Modifier.align(Alignment.TopStart).padding(start = edgeX - 12.dp, top = edgeY - 6.dp), enter = fadeIn(tween(130)), exit = fadeOut(tween(220))) { Btn("Back", { ui.exitFull() }, icon = Icons2.Back) }
         if (digits.isNotEmpty()) {
             val c = digits.toIntOrNull()?.let(lib::numbered)
             Column(Modifier.align(Alignment.TopEnd).padding(end = edgeX, top = edgeY).clip(round).background(Color(0xE60C0E12)).padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.End) { Txt(digits, style = Type.display); Txt(c?.name ?: "No channel", style = Type.small, color = Ink.soft) }
@@ -198,7 +221,7 @@ private fun LiveBar(c: Channel?) {
 }
 
 @Composable
-private fun VodBar(seekTo: Long) {
+private fun VodBar(seekTo: Long, seek: (Long) -> Unit) {
     val ui = LocalUi.current; val play = ui.play
     val (title, under) = when (val i = play.item) {
         is Item.Movie -> i.title.name to facts(if (i.title.year > 0) "${i.title.year}" else null, Quality.label(play.height))
@@ -217,7 +240,7 @@ private fun VodBar(seekTo: Long) {
     val pos = if (seekTo >= 0) seekTo else play.position
     Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Glyph(if (play.paused) Icons2.Play else Icons2.Pause, size = 20.dp)
-        Txt(timecode(pos), style = Type.number); Line(if (play.duration > 0) pos.toFloat() / play.duration else 0f, Modifier.weight(1f), 5.dp, if (seekTo >= 0) Ink.paper else Ink.live); Txt(if (play.duration > 0) timecode(play.duration) else "", style = Type.number, color = Ink.soft)
+        Txt(timecode(pos), style = Type.number); if (!byRemote && play.duration > 0) Slide(pos.toFloat() / play.duration, "Where it is", Modifier.weight(1f), color = Ink.live) { seek((it * play.duration).toLong().coerceIn(0, (play.duration - 2000).coerceAtLeast(0))) } else Line(if (play.duration > 0) pos.toFloat() / play.duration else 0f, Modifier.weight(1f), 5.dp, if (seekTo >= 0) Ink.paper else Ink.live); Txt(if (play.duration > 0) timecode(play.duration) else "", style = Type.number, color = Ink.soft)
     }
 }
 
@@ -243,6 +266,7 @@ private fun Controls(focus: FocusRequester, failed: Boolean, stats: Boolean, sho
         if (failed && c != null && !play.isLive) add(Control("Back to live", Icons2.Live) { ui.watch(c) })
         if (failed) add(Control("Try again", Icons2.Restart) { play.tryAgain() })
         if (play.isLive && c != null) {
+            if (!failed && !byRemote) add(Control(if (play.paused) "Play" else "Pause", if (play.paused) Icons2.Play else Icons2.Pause) { play.togglePause() })
             if (!failed) add(Control(if (lib.isFav(c)) "Favourite" else "Add favourite", if (lib.isFav(c)) Icons2.Star else Icons2.StarOff, lib.isFav(c)) { lib.toggleFav(c) })
             add(Control("Last channel", Icons2.Last) { ui.lastChannel() })
             add(Control("Channels", Icons2.Live) { list() })
@@ -265,7 +289,15 @@ private fun Controls(focus: FocusRequester, failed: Boolean, stats: Boolean, sho
             add(Control("Stream info", Icons2.Info, stats) { showStats(!stats) })
         }
     }
-    LazyRow(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Buttons(all, focus) }
+        if (!byRemote) { Volume(); ui.window?.let { w -> Round(if (w.wide) Icons2.Narrow else Icons2.Wide, if (w.wide) "Leave full screen" else "Full screen") { w.wide(!w.wide) } } }
+    }
+}
+
+@Composable
+private fun Buttons(all: List<Control>, focus: FocusRequester) {
+    SideRow(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), arrow = 34.dp, always = true) {
         itemsIndexed(all, { _, x -> if (x.label.endsWith("avourite")) "fav" else if (x.label in setOf("Play", "Pause")) "play" else x.label }) { i, x -> Btn(x.label, x.act, icon = x.icon, focus = if (i == 0) focus else null, on = x.on) }
     }
 }
@@ -274,10 +306,10 @@ private fun Controls(focus: FocusRequester, failed: Boolean, stats: Boolean, sho
 private fun BoxScope.NextUp() {
     val i = LocalUi.current.play.item as? Item.Show ?: return
     val e = i.episodes[i.index + 1]; val play = LocalUi.current.play
-    Column(Modifier.align(Alignment.BottomEnd).padding(end = edgeX, bottom = edgeY).width(300.dp).clip(round).background(Color(0xF014171D)).padding(16.dp)) {
+    Column(Modifier.align(Alignment.BottomEnd).padding(end = edgeX, bottom = edgeY).width(300.dp).clip(round).background(Color(0xF014171D)).then(if (byRemote) Modifier else Modifier.press { play.next() }).padding(16.dp)) {
         Txt("Next episode in ${((play.duration - play.position) / 1000).coerceAtLeast(0)} seconds", style = Type.small, color = Ink.soft)
         Txt(episodeName(e.title, i.title.name).ifEmpty { "Season ${e.season}, episode ${e.number}" }, Modifier.padding(vertical = 4.dp), Type.heading, lines = 2)
-        Txt("Press OK to play it now", style = Type.small, color = Ink.soft)
+        Txt("${Say.press} to play it now", style = Type.small, color = Ink.soft)
     }
 }
 

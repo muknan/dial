@@ -125,7 +125,7 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
         if (lib.mpv_render_context_create(to, h, params(1 to sw)) < 0) return Journal.w("mpv can't draw")
         val ctx = to.value; val update = Mpv.Update { wake.offer(Unit) }
         lib.mpv_render_context_set_update_callback(ctx, update, null)
-        val size = Memory(8); val stride = Memory(8); val format = words("bgr0"); var room: Memory? = null; var last = 0 to 0
+        val size = Memory(8); val stride = Memory(8); val format = words("rgb0"); var room: Memory? = null; var last = 0 to 0
         while (!closing) {
             wake.poll(500, TimeUnit.MILLISECONDS)
             val (w, t) = wanted
@@ -138,7 +138,7 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
             size.setInt(0, w); size.setInt(4, t); stride.setLong(0, row.toLong())
             if (lib.mpv_render_context_render(ctx, params(17 to size, 18 to format, 19 to stride, 20 to at)) < 0) continue
             last = w to t
-            val image = Pixmap.make(ImageInfo(w, t, ColorType.BGRA_8888, ColorAlphaType.OPAQUE), Pointer.nativeValue(at), row).use { Image.makeFromPixmap(it) }
+            val image = Pixmap.make(ImageInfo(w, t, ColorType.RGB_888X, ColorAlphaType.OPAQUE), Pointer.nativeValue(at), row).use { Image.makeFromPixmap(it) }
             scope.launch { val old = frame; frame = image; old?.close() }
         }
         lib.mpv_render_context_set_update_callback(ctx, update, null); lib.mpv_render_context_free(ctx)
@@ -181,7 +181,7 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
     override fun choose(text: Boolean, id: String?) = set(if (text) "sid" else "aid", id ?: "no")
 
     override fun stats(): List<Pair<String, String>> {
-        val fps = get("container-fps")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { " at %.0f fps".format(it) }.orEmpty()
+        val fps = (get("estimated-vf-fps") ?: get("container-fps"))?.toDoubleOrNull()?.takeIf { it > 0 }?.let { " at %.0f fps".format(it) }.orEmpty()
         val sound = list().firstOrNull { it.type == "audio" && it.selected }
         return listOf(
             "Picture" to if (num("dwidth") == 0.0) "None yet" else "${num("dwidth").toInt()} × ${num("dheight").toInt()}$fps",

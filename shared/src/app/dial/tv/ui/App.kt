@@ -1,5 +1,8 @@
 package app.dial.tv.ui
 
+import app.dial.tv.device.Scroller
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -73,7 +76,8 @@ import kotlinx.coroutines.delay
 
 /** Screens re-take focus when this changes: the thing that had it is gone (a hidden channel, a closed panel). */
 val LocalRefocus = androidx.compose.runtime.compositionLocalOf { 0 }
-val railWidth = 76.dp
+/** Under a mouse or finger the menu always shows its words, so nothing has to open or slide. */
+val railWidth = if (byRemote) 76.dp else 92.dp
 
 /** Waits for the target to be on screen, then focuses it. */
 suspend fun FocusRequester.grab(): Boolean {
@@ -87,6 +91,8 @@ class Pivot(private val at: Float, private val lead: Float = 0f, private val lis
     /** While true, focus keeps the very top of the page in view instead: a title shouldn't scroll away because its Play button has focus. */
     var top = false
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = when {
+        // Whatever was clicked is already in view: move only as far as it takes to show all of it.
+        Pointing.on -> if (offset < 0) offset else (offset + size - containerSize).coerceIn(0f, offset)
         !top || list == null -> offset - (containerSize * at + lead)
         list.firstVisibleItemIndex > 0 -> -containerSize
         else -> -list.firstVisibleItemScrollOffset.toFloat()
@@ -168,23 +174,26 @@ private fun Main() {
             }
         }
         // The page steps back while the menu is open, so its words don't run into the menu's.
-        val dim by animateFloatAsState(if (ui.menu) 1f else 0f, tween(160), label = "dim")
+        val dim by animateFloatAsState(if (ui.menu && byRemote) 1f else 0f, tween(160), label = "dim")
         Box(Modifier.fillMaxSize().drawBehind { if (dim > 0f) drawRect(Brush.horizontalGradient(0f to Ink.page, .2f to Ink.page, .42f to Ink.page.copy(alpha = .86f), 1f to Ink.page.copy(alpha = .62f)), alpha = dim) })
         Rail(Modifier.align(Alignment.CenterStart))
+        if (!byRemote && ui.pages.isNotEmpty()) Pressable({ ui.back() }, Modifier.padding(start = 14.dp, top = 20.dp).size(68.dp, 50.dp), label = "Back") {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { Glyph(Icons2.Back, size = 21.dp); Txt("Back", Modifier.padding(top = 2.dp), Type.small, size = 11.sp) }
+        }
     }
 }
 
 @Composable
 private fun Rail(modifier: Modifier) {
     val ui = LocalUi.current; val lib = ui.lib
-    val open = ui.menu
+    val open = ui.menu && byRemote
     LeaveEffect { ui.menu = false }
     val width by animateDpAsState(if (open) 216.dp else railWidth, tween(160), label = "rail")
     val current = remember { FocusRequester() }
     val tabs = Tab.entries.filter { (it != Tab.MOVIES || lib.hasMovies) && (it != Tab.SHOWS || lib.hasShows) }
     Box(modifier.fillMaxHeight().width(width).then(if (open) Modifier else Modifier.background(Ink.page))) {
         Column(
-            Modifier.fillMaxHeight().width(width).padding(start = 22.dp, top = edgeY, bottom = edgeY).onFocusChanged { ui.menu = it.hasFocus }
+            Modifier.fillMaxHeight().width(width).padding(start = if (byRemote) 22.dp else 14.dp, end = if (byRemote) 0.dp else 10.dp, top = edgeY, bottom = edgeY).onFocusChanged { ui.menu = it.hasFocus }
                 .focusProperties { onEnter = { current.requestFocus() } }
                 .onArrow(Key.DirectionRight) { ui.refocus++; true }.focusGroup(),
             Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
@@ -192,9 +201,11 @@ private fun Rail(modifier: Modifier) {
             for (t in tabs) {
                 if (t == Tab.SETTINGS) Spacer(Modifier.height(16.dp))
                 val here = t == ui.tab
-                Pressable({ if (t == ui.tab && ui.pages.isEmpty()) ui.refocus++ else ui.go(t) }, Modifier.height(42.dp).fillMaxWidth(), focus = if (here) current else null, chosen = here, label = t.label) { focused ->
-                    Row(Modifier.fillMaxSize().padding(start = 11.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                        Glyph(tabIcon(t), size = 21.dp, tint = if (focused) Ink.page else if (here) Ink.text else Ink.faint)
+                Pressable({ if (t == ui.tab && ui.pages.isEmpty()) ui.refocus++ else ui.go(t) }, Modifier.height(if (byRemote) 42.dp else 50.dp).fillMaxWidth(), focus = if (here) current else null, chosen = here, label = t.label) { focused ->
+                    val tint = if (focused) Ink.page else if (here) Ink.text else if (byRemote) Ink.faint else Ink.soft
+                    if (!byRemote) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { Glyph(tabIcon(t), size = 21.dp, tint = tint); Txt(t.label, Modifier.padding(top = 2.dp), Type.small, tint, size = 11.sp, weight = FontWeight.Medium) }
+                    else Row(Modifier.fillMaxSize().padding(start = 11.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                        Glyph(tabIcon(t), size = 21.dp, tint = tint)
                         if (open) Txt(t.label, style = Type.item, color = if (focused) Ink.page else if (here) Ink.text else Ink.soft)
                     }
                     if (here && !focused) Box(Modifier.align(Alignment.CenterStart).size(3.dp, 18.dp).clip(RoundedCornerShape(2.dp)).background(Ink.live))
@@ -216,15 +227,16 @@ fun PanelView(p: Panel) {
     val first = remember { FocusRequester() }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true; first.grab(); if (p.closesIn > 0) { delay(p.closesIn); if (ui.panel === p) ui.ask(null) } }
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).focusProperties { onExit = { if (ui.panel === p) cancelFocusChange() } }.focusGroup(), Alignment.CenterEnd) {
+    Box(Modifier.fillMaxSize().background(Color(0x99000000)).then(if (byRemote) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { ui.ask(null) } }).focusProperties { onExit = { if (ui.panel === p) cancelFocusChange() } }.focusGroup(), Alignment.CenterEnd) {
         AnimatedVisibility(shown, enter = slideInHorizontally(tween(170)) { it / 5 } + fadeIn(tween(170))) {
-            Column(Modifier.fillMaxHeight().width(380.dp).background(Ink.sheet).padding(start = 28.dp, end = edgeX - 12.dp, top = 40.dp)) {
-                Txt(p.title, style = Type.title, lines = 3)
+            Column(Modifier.fillMaxHeight().width(380.dp).background(Ink.sheet).then(if (byRemote) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }).padding(start = 28.dp, end = edgeX - 12.dp, top = 40.dp)) {
+                if (byRemote) Txt(p.title, style = Type.title, lines = 3)
+                else Row(verticalAlignment = Alignment.Top) { Txt(p.title, Modifier.weight(1f).padding(top = 5.dp), Type.title, lines = 3); Round(Icons2.Close, "Close") { ui.ask(null) } }
                 if (p.say.isNotEmpty()) { Spacer(Modifier.height(6.dp)); Txt(p.say, style = Type.body, color = Ink.soft, lines = 9) }
                 Spacer(Modifier.height(18.dp))
                 if (p.pin != null) { PinPad(p.pin, first); return@Column }
                 val state = rememberLazyListState((p.start - 3).coerceAtLeast(0))
-                LazyColumn(Modifier.offset(x = (-14).dp).width(344.dp), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.weight(1f)) { Scroller(state); LazyColumn(Modifier.offset(x = (-14).dp).width(344.dp), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(p.choices) { i, c ->
                         Pressable({ if (!c.stay) ui.ask(null); c.act() }, Modifier.fillMaxWidth(), focus = if (i == p.start) first else null, chosen = c.chosen) { focused ->
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -235,7 +247,7 @@ fun PanelView(p: Panel) {
                             }
                         }
                     }
-                }
+                } }
             }
         }
     }

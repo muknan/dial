@@ -89,6 +89,9 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
     /** The channel on the big card on Home; it stays put while the viewer is looking at it. */
     var pick by mutableStateOf("")
     var inChannels by mutableStateOf(false)
+    /** How far each page was scrolled when it was left. */
+    val places = HashMap<String, Pair<Int, Int>>()
+    var window: Screen? = null
     val spot = HashMap<String, String>()
     var query by mutableStateOf("")
     /** The last answers and what was asked, so coming back from one shows them at once. */
@@ -113,7 +116,7 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
     /** The app is on screen again. After a long time away it opens as new: nobody remembers which menu they left open two days ago. */
     fun returned(away: Long) {
         if (away > 30 * 60_000L && !play.fullScreen) {
-            panel = null; notice = null; pages.clear(); if (lib.signedIn) welcome(); spot.clear(); pick = ""; inChannels = false; query = ""; found = null; asked = ""; deep = false
+            panel = null; notice = null; pages.clear(); if (lib.signedIn) welcome(); spot.clear(); places.clear(); pick = ""; inChannels = false; query = ""; found = null; asked = ""; deep = false
             if (play.item != null) play.stop()
             tab = if (lib.prefs.startOnLastChannel) Tab.LIVE else Tab.HOME; visit++
         }
@@ -124,7 +127,7 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
     /** The first time in: pick a few channels, then one look at the remote. Each comes back until it has been closed once. */
     fun welcome() {
         val p = lib.prefs
-        if (!p.seenRemote) pages += Page.Remote
+        if (!p.seenRemote && byRemote) pages += Page.Remote
         if (!p.seenPick && lib.favs.isEmpty() && lib.prefs.packs.isEmpty()) pages += Page.Favourites
     }
 
@@ -222,7 +225,7 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
         val fav = lib.isFav(c); val inFavs = from == "fav"
         ask(Panel(c.name, facts(Places.named(c.place), count(c.sources.size, "stream")), buildList {
             add(Choice(if (fav) "Remove from favourites" else "Add to favourites", icon = if (fav) Icons2.StarOff else Icons2.Star) { lib.toggleFav(c); say(if (fav) "${c.name} is no longer a favourite." else "${c.name} is now a favourite.") })
-            if (inFavs && lib.favs.size > 1) add(Choice("Move in favourites", "Up and down to place it", icon = Icons2.Move, stay = true) { moveFav(c) })
+            if (inFavs && lib.favs.size > 1) add(Choice("Move in favourites", "Place it higher or lower", icon = Icons2.Move, stay = true) { moveFav(c) })
             if (from.startsWith("pack:")) lib.packs.firstOrNull { it.id == from.substring(5) }?.let { p -> add(Choice("Take out of ${p.name}", icon = Icons2.Hide, stay = true) { takeOut(p.id, c) }) }
             if (c.sources.size > 1) add(Choice("Choose a stream", streamNow(c), icon = Icons2.Streams, stay = true) { streams(c) })
             lib.nowOn(c)?.let { p -> if (lib.replayDays(c) > 0) add(Choice("Start over", p.title, icon = Icons2.Restart) { zapTo(c); play.catchUp(c, p); play.full(true) }) }

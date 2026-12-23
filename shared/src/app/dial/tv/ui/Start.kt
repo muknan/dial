@@ -1,5 +1,6 @@
 package app.dial.tv.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -63,18 +63,18 @@ fun PickFavourites() {
         Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Txt("Pick your channels", style = Type.display)
-                Txt("Press OK to switch on a ready-made list, or pick single channels below it. What you choose comes first on Home and in Live TV.", Modifier.padding(top = 6.dp), Type.body, Ink.soft, lines = 2)
+                Txt("${Say.press} ${if (byRemote) "to switch on a ready-made list" else "a ready-made list to switch it on"}, or pick single channels below it. What you choose comes first on Home and in Live TV.", Modifier.padding(top = 6.dp), Type.body, Ink.soft, lines = 2)
             }
-            Btn(if (done.isEmpty()) "Skip for now" else "Done, ${done.joinToString(" and ")}", { ui.back() }, icon = if (done.isEmpty()) null else Icons2.Check)
+            Btn(if (done.isEmpty()) "Skip for now" else "Done, ${done.joinToString(" and ")}", { ui.back() }, icon = if (done.isEmpty()) null else Icons2.Check, main = done.isNotEmpty())
         }
         Pivoted(.3f) {
             LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize().focusGroup(), contentPadding = PaddingValues(bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (packs.isNotEmpty()) {
                     item("lists", { GridItemSpan(maxLineSpan) }) {
                         Column {
-                            Row(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Txt("Ready-made lists", style = Type.heading); Soft("Hold OK on one to see what's in it", Modifier.padding(bottom = 1.dp)) }
+                            Row(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) { Txt("Ready-made lists", style = Type.heading); Soft("${Say.more("one")} to see what's in it", Modifier.padding(bottom = 1.dp)) }
                             Pivoted(0f, with(LocalDensity.current) { 52.dp.toPx() }) {
-                                LazyRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = edgeX)) {
+                                SideRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = edgeX)) {
                                     itemsIndexed(packs, { _, p -> p.id }) { i, p -> PackCard(p, p.id in lib.prefs.packs, (if (i == 0) Modifier.focusRequester(first) else Modifier).then(if (p.id == last) Modifier.focusRequester(here) else Modifier), if (p.id == spot || spot.isEmpty() && i == 0) entry else null) { spot = p.id; last = p.id } }
                                 }
                             }
@@ -119,6 +119,7 @@ private fun PackCard(p: Pack, on: Boolean, modifier: Modifier, focus: FocusReque
 /** The remote, drawn, with a line from each button to what it does. Shown once, and from Settings whenever it's wanted. */
 @Composable
 fun RemoteGuide() {
+    if (!byRemote) return Shortcuts()
     val ui = LocalUi.current; val refocus = LocalRefocus.current
     val done = remember { FocusRequester() }
     LaunchedEffect(refocus) { if (ui.panel == null) done.grab() }
@@ -159,5 +160,25 @@ fun RemoteGuide() {
             Btn("Got it", { ui.back() }, icon = Icons2.Check, focus = done)
             Txt("This is in Settings if you want it again.", style = Type.small, color = Ink.faint)
         }
+    }
+}
+
+/** The same page for a computer. */
+@Composable
+private fun Shortcuts() {
+    val ui = LocalUi.current
+    val mouse = listOf("Click" to "Opens it. In Live TV the first click plays a channel in the corner, the next one fills the window.", "Right-click" to "More for a channel, a movie or a list, such as adding a favourite.",
+        "Wheel" to "Scrolls. While you watch, it changes the volume.", "Click the picture" to "Pauses, and plays again.", "Double-click it" to "Full screen, and back.")
+    val keys = listOf("Arrows, Enter" to "Move around and open, as on a TV. While you watch live TV, up and down change the channel.", "Esc" to "One step back.", "Space" to "Pauses, and plays again.", "F or F11" to "Full screen, and back.",
+        "M" to "Mutes.", "Page Up, Page Down" to "Next and previous channel.", "Numbers" to "Go straight to a channel.", "L" to "The channel you were on before.")
+    Column(Modifier.fillMaxSize().padding(start = 20.dp, end = edgeX, top = edgeY + 6.dp)) {
+        Txt("Mouse and keyboard", style = Type.display)
+        Row(Modifier.padding(top = 22.dp).weight(1f), Arrangement.spacedBy(48.dp)) {
+            for ((title, list) in listOf("Mouse" to mouse, "Keyboard" to keys)) Column(Modifier.weight(1f), Arrangement.spacedBy(13.dp)) {
+                Txt(title, style = Type.heading)
+                for ((name, say) in list) Row { Txt(name, Modifier.width(150.dp), Type.body, weight = FontWeight.Medium); Txt(say, Modifier.weight(1f), Type.body, Ink.soft, lines = 3) }
+            }
+        }
+        Btn("Got it", { ui.back() }, Modifier.padding(bottom = 32.dp), icon = Icons2.Check, main = true)
     }
 }

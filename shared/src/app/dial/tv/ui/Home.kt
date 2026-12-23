@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -57,11 +56,11 @@ private fun Strips(page: String, strips: List<Strip>, header: @Composable () -> 
     val row = strips.firstOrNull { it.id == saved?.get(0) } ?: strips.firstOrNull()
     var lastRow by remember { mutableStateOf(row?.id) }
     val spots = remember { mutableStateMapOf<String, String>().also { m -> saved?.let { if (it.size == 2) m[it[0]] = it[1] } } }
-    val down = rememberLazyListState()
+    val kept = remember { Pointing.on && page in ui.places }; val down = rememberPlace(page)
     // The row you were on can go (the last game ended, the last favourite was removed): carry on from the top one.
     val gone = strips.none { it.id == lastRow }
     if (gone && strips.isNotEmpty()) lastRow = strips[0].id
-    LaunchedEffect(refocus, strips.isEmpty(), lastRow.takeIf { gone }) { if (ui.panel == null && strips.isNotEmpty()) { val i = strips.indexOfFirst { it.id == lastRow }; if (i > 0) down.show(i + 1); focus.grab() } }
+    LaunchedEffect(refocus, strips.isEmpty(), lastRow.takeIf { gone }) { if (ui.panel == null && strips.isNotEmpty()) { val i = strips.indexOfFirst { it.id == lastRow }; if (i > 0 && !kept) down.show(i + 1); focus.grab() } }
     val lead = with(LocalDensity.current) { 20.dp.toPx() }
     // Far enough down for the row above to keep its name.
     val rest = with(LocalDensity.current) { 227.dp.toPx() }
@@ -84,7 +83,7 @@ private fun Strips(page: String, strips: List<Strip>, header: @Composable () -> 
                 else Column {
                     Txt(s.title, Modifier.padding(start = 20.dp, top = 22.dp, bottom = 12.dp), Type.heading)
                     Pivoted(0f, lead) {
-                        LazyRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        SideRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             itemsIndexed(s.keys, { _, k -> k }) { i, k -> s.card(i, if (i == at) (if (s.id == lastRow) focus else entry) else null) { pivot.top = false; spots[s.id] = k; on(s); ui.spot[page] = "${s.id}\n$k" } }
                         }
                     }

@@ -160,7 +160,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
         val c = queue[at]
         started = false; currentStream = c.stream
         status = Status.OPENING
-        engine.volume(if (fullScreen || library.prefs.previewSound) 1f else 0f)
+        hear()
         engine.open(c.url, resumeAt, isLive)
         watch(if (isLive) 12_000 else 25_000)
     }
@@ -289,7 +289,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
 
     fun full(on: Boolean) {
         fullScreen = on
-        engine.volume(if (on || library.prefs.previewSound) 1f else 0f)
+        hear()
         if (!on) fit = Fit.FIT
     }
 
@@ -306,6 +306,13 @@ class Playback(private val library: Library, val engine: Engine, private val sco
         }
         position = t; resumeAt = here; engine.seekTo(here)
     }
+    /** How loud Dial itself is, where the device has no volume of its own to use. */
+    var volume by mutableStateOf(library.prefs.volume / 100f); private set
+    var muted by mutableStateOf(false); private set
+    fun loud(v: Float) { volume = v.coerceIn(0f, 1f); muted = false; library.prefs.volume = Math.round(volume * 100); hear() }
+    fun mute() { if (volume == 0f) loud(.5f) else { muted = !muted; hear() } }
+    private fun hear() = engine.volume(if (!muted && (fullScreen || library.prefs.previewSound)) volume else 0f)
+
     fun playAt(v: Float) { speed = v; engine.speed(v) }
     fun sleepIn(minutes: Int) { sleepAt = if (minutes == 0) 0 else library.clock() + minutes * 60_000L }
 

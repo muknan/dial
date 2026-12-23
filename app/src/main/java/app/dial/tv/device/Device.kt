@@ -1,5 +1,9 @@
 package app.dial.tv.device
 
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.BoxScope
 import android.content.Intent
 import android.graphics.Bitmap
 import android.speech.RecognizerIntent
@@ -24,6 +28,7 @@ import org.xmlpull.v1.XmlPullParser
 
 /** The parts of the app that differ from one device to the next: this is Android's side. */
 object Device {
+    val hands = Hands.REMOTE
     const val kind = "TV"
     const val version = BuildConfig.VERSION_NAME
 }
@@ -61,6 +66,8 @@ val KeyEvent.first: Boolean get() = nativeKeyEvent.repeatCount == 0
 val KeyEvent.held: Boolean get() = nativeKeyEvent.isLongPress || nativeKeyEvent.eventTime - nativeKeyEvent.downTime >= 450
 /** The letter or digit on the key; the zero character when it has none. */
 val KeyEvent.typed: Char get() = nativeKeyEvent.unicodeChar.toChar()
+/** What a key means while something plays: on a keyboard, letters count too. */
+val KeyEvent.shortcut: Press get() = press
 val KeyEvent.press: Press get() = when (key.nativeKeyCode) {
     KEYCODE_DPAD_UP -> Press.UP
     KEYCODE_DPAD_DOWN -> Press.DOWN
@@ -84,3 +91,8 @@ val KeyEvent.press: Press get() = when (key.nativeKeyCode) {
     KEYCODE_DEL -> Press.ERASE
     else -> Press.OTHER
 }
+
+/** A mark beside a long list showing how far down it is; a remote has no use for one. */
+@Composable fun BoxScope.Scroller(state: LazyListState) {}
+@Composable fun BoxScope.Scroller(state: LazyGridState) {}
+fun Modifier.hideCursor(on: Boolean): Modifier = this

@@ -83,7 +83,7 @@ private fun SignIn() {
     var address by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     // TV keyboards open over any box that's ready for typing, and would cover the phone code. A box is ready once OK is pressed on it.
-    val typing = remember { mutableStateOf(false) }
+    val typing = remember { mutableStateOf(!byRemote) }
 
     suspend fun attempt(s: String, u: String, p: String): String? {
         val login = Login.parse(s, u, p)
@@ -93,24 +93,24 @@ private fun SignIn() {
     }
     fun submit() { if (busy) return; busy = true; problem = null; scope.launch { problem = attempt(server, user, pass); busy = false } }
 
-    DisposableEffect(Unit) {
+    if (byRemote) DisposableEffect(Unit) {
         val phone = PhoneSetup(ui.scope) { s, u, p -> withContext(Dispatchers.Main) { attempt(s, u, p) } }
         address = phone.start(ui.homeAddress())
         onDispose { phone.stop() }
     }
     LaunchedEffect(Unit) { first.grab() }
 
-    Row(Modifier.fillMaxSize().padding(horizontal = 84.dp, vertical = 44.dp), Arrangement.spacedBy(64.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxSize().padding(horizontal = 84.dp, vertical = 44.dp), Arrangement.spacedBy(64.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+        Column(if (byRemote) Modifier.weight(1f) else Modifier.width(460.dp)) {
             Txt("Sign in to your TV service", style = Type.display, lines = 2)
-            Txt("Use the Xtream Codes details from your provider. Press OK on a box to type in it.", Modifier.padding(top = 8.dp, bottom = 22.dp), Type.body, Ink.soft, lines = 2)
+            Txt("Use the Xtream Codes details from your provider. ${if (byRemote) "Press OK on a box to type in it." else "They're usually in the email it sent you."}", Modifier.padding(top = 8.dp, bottom = 22.dp), Type.body, Ink.soft, lines = 2)
             Field(typing, "Server address", server, { server = it; problem = null }, KeyboardType.Uri, first, hint = "http://example.com:8080")
             Field(typing, "Username", user, { user = it; problem = null }, KeyboardType.Ascii)
             Field(typing, "Password", pass, { pass = it; problem = null }, KeyboardType.Password, last = true, onDone = ::submit)
             Box(Modifier.height(44.dp), Alignment.CenterStart) { problem?.let { Txt(it, style = Type.small, color = Color(0xFFFF9A85), lines = 2) } }
-            Btn(if (busy) "Signing in…" else "Sign in", ::submit, busy = busy)
+            Btn(if (busy) "Signing in…" else "Sign in", ::submit, busy = busy, main = true)
         }
-        Column(Modifier.width(270.dp).clip(round).background(Ink.sheet).padding(24.dp)) {
+        if (byRemote) Column(Modifier.width(270.dp).clip(round).background(Ink.sheet).padding(24.dp)) {
             Txt("Easier on your phone", style = Type.heading)
             val a = address
             if (a == null) Txt("Connect the ${Device.kind} to your Wi-Fi to sign in from your phone instead.", Modifier.padding(top = 6.dp), Type.small, Ink.soft, lines = 4)
@@ -132,7 +132,7 @@ private fun Field(typing: MutableState<Boolean>, label: String, value: String, c
     LaunchedEffect(focused, typing.value) { if (focused && typing.value) { withFrameNanos { }; keyboard?.show() } }
     Txt(label, Modifier.padding(bottom = 5.dp), Type.small, if (focused) Ink.text else Ink.soft, weight = FontWeight.Medium)
     BasicTextField(value, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).onFocusChanged { focused = it.isFocused }
-        .onArrow(Key.DirectionDown) { typing.value = false; manager.moveFocus(FocusDirection.Down) }.onArrow(Key.DirectionUp) { typing.value = false; manager.moveFocus(FocusDirection.Up); true }
+        .onArrow(Key.DirectionDown) { typing.value = !byRemote; manager.moveFocus(FocusDirection.Down) }.onArrow(Key.DirectionUp) { typing.value = !byRemote; manager.moveFocus(FocusDirection.Up); true }
         .onArrow(Key.DirectionCenter) { typing.value = true; keyboard?.show(); true }
         .semantics { contentDescription = label },
         readOnly = !typing.value, textStyle = Type.item.copy(color = if (focused) Ink.page else Ink.text), singleLine = true, cursorBrush = SolidColor(Ink.live),
@@ -150,7 +150,7 @@ private fun Field(typing: MutableState<Boolean>, label: String, value: String, c
 
 /** Which countries to keep, in the order picked. Used on first run and again from Settings. */
 @Composable
-fun Countries(first: Boolean, done: () -> Unit) {
+fun Countries(first: Boolean, cancel: (() -> Unit)? = null, done: () -> Unit) {
     val ui = LocalUi.current; val lib = ui.lib; val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf<List<PlaceCount>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }; var tries by remember { mutableStateOf(0) }
     val picked = remember { mutableStateListOf<String>() }
@@ -195,7 +195,8 @@ fun Countries(first: Boolean, done: () -> Unit) {
         else {
             // One button from the start: with nothing to hold the focus while the list is read, it would fall to the side menu.
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Btn(if (list == null) "Reading your provider's list…" else if (saving) lib.sync?.say ?: "Sorting your channels…" else if (first) "Start watching" else "Save", ::save, icon = Icons2.Check, focus = go, busy = saving || list == null)
+                Btn(if (list == null) "Reading your provider's list…" else if (saving) lib.sync?.say ?: "Sorting your channels…" else if (first) "Start watching" else "Save", ::save, icon = Icons2.Check, focus = go, busy = saving || list == null, main = true)
+                if (!byRemote && cancel != null && !saving) Btn("Cancel", cancel)
                 if (list != null) Txt(picked.joinToString(", ") { p -> list.firstOrNull { it.code == p }?.name ?: p }, style = Type.body, color = Ink.soft)
             }
             Spacer(Modifier.height(18.dp))

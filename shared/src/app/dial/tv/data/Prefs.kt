@@ -80,6 +80,7 @@ class Prefs(private val store: Store, private val vault: Vault) {
         get() = placeCountsText.split(',').mapNotNull { x -> x.split('=').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: return@mapNotNull null) } }.toMap()
         set(v) { placeCountsText = v.entries.joinToString(",") { "${it.key}=${it.value}" } }
     var largeText by bool("largeText", false)
+    var volume by int("volume", 100)
     var webPictures by bool("webPictures", true)
     var onTvHome by bool("onTvHome", true)
     var listVersion by int("listVersion", 0)

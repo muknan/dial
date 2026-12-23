@@ -1,5 +1,7 @@
 package app.dial.tv.ui
 
+import androidx.compose.runtime.snapshotFlow
+import app.dial.tv.device.Scroller
 import app.dial.tv.device.Device
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItems
@@ -99,10 +100,11 @@ fun Shelves(kind: Kind) {
     val gone = shelfAt != "top" && shelves.none { it.id == shelfAt }
     if (gone) shelfAt = "top"
     val spots = remember { mutableStateMapOf<String, String>().also { m -> saved?.let { m[it[0]] = it.getOrElse(1) { "" } } } }
-    var lit by remember { mutableStateOf<Title?>(null) }
+    // Under a mouse the page keeps its own name: a header that changed and grew would push the shelves around.
+    var focused by remember { mutableStateOf<Title?>(null) }; val lit = focused.takeIf { !Pointing.on }
     var settled by remember { mutableStateOf<Title?>(null) }
     LaunchedEffect(lit) { delay(250); settled = lit }
-    val down = rememberLazyListState()
+    val kept = remember { Pointing.on && page in ui.places }; val down = rememberPlace(page)
     // Every shelf is read when the page opens, nearest first: a shelf still empty when Up reaches it would be skipped.
     val rows = remember { mutableStateMapOf<String, List<Title>>() }
     LaunchedEffect(shelves, lib.titlesVersion) {
@@ -116,14 +118,14 @@ fun Shelves(kind: Kind) {
     }
     val total by produceState(0, lib.titlesVersion) { value = withContext(Dispatchers.IO) { lib.db.count(kind) } }
     if (gone) SideEffect { lost++ }
-    LaunchedEffect(refocus, lost) { if (ui.panel == null) { down.scrollToItem(shelves.indexOfFirst { it.id == shelfAt } + 1); focus.grab() } }
+    LaunchedEffect(refocus, lost) { if (ui.panel == null) { if (!kept || lost > 0) down.scrollToItem(shelves.indexOfFirst { it.id == shelfAt } + 1); focus.grab() } }
     val lead = with(LocalDensity.current) { 20.dp.toPx() }
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(settled?.let { it.backdrop.ifBlank { it.poster } }.orEmpty(), Modifier.align(Alignment.TopEnd).width(600.dp).height(300.dp))
         Column(Modifier.fillMaxSize()) {
             // Room for a description only while there is one.
-            val tall by animateDpAsState(if (lit == null && shelfAt == "top") 118.dp else 176.dp, tween(220), label = "header")
+            val tall by animateDpAsState(if (Pointing.on || lit == null && shelfAt == "top") 118.dp else 176.dp, tween(220), label = "header")
             Row(Modifier.fillMaxWidth().height(tall).padding(start = 20.dp, end = edgeX, top = edgeY)) {
                 val t = lit
                 Column(Modifier.weight(1f)) {
@@ -138,8 +140,8 @@ fun Shelves(kind: Kind) {
                 LazyColumn(Modifier.fillMaxSize(), down, contentPadding = PaddingValues(bottom = 200.dp)) {
                     item("top") {
                         Row(Modifier.padding(start = 20.dp).focusGroup(), Arrangement.spacedBy(10.dp)) {
-                            Btn(if (kind == Kind.MOVIE) "All movies" else "All shows", { ui.open(Page.Wall(kind, null)) }, icon = if (kind == Kind.MOVIE) Icons2.Movies else Icons2.Shows, focus = if (shelfAt == "top") focus else null, onFocus = { if (it) { lit = null; shelfAt = "top"; ui.spot[page] = "top" } })
-                            Btn("Jump to a shelf", { ui.ask(Panel("Shelves", choices = shelves.map { s -> Choice(s.name, count(s.count, "title")) { shelfAt = s.id; spots.remove(s.id); ui.returnTo = null } })) }, icon = Icons2.Move, onFocus = { if (it) lit = null })
+                            Btn(if (kind == Kind.MOVIE) "All movies" else "All shows", { ui.open(Page.Wall(kind, null)) }, icon = if (kind == Kind.MOVIE) Icons2.Movies else Icons2.Shows, focus = if (shelfAt == "top") focus else null, onFocus = { if (it) { focused = null; shelfAt = "top"; ui.spot[page] = "top" } })
+                            Btn("Jump to a shelf", { ui.ask(Panel("Shelves", choices = shelves.map { s -> Choice(s.name, count(s.count, "title")) { shelfAt = s.id; spots.remove(s.id); ui.returnTo = null } })) }, icon = Icons2.Move, onFocus = { if (it) focused = null })
                         }
                     }
                     itemsIndexed(shelves, { _, s -> s.id }) { _, s ->
@@ -149,8 +151,8 @@ fun Shelves(kind: Kind) {
                         Column {
                             Txt(s.name, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 11.dp), Type.heading)
                             if (list == null) Box(Modifier.height(246.dp)) else Pivoted(0f, lead) {
-                                LazyRow(Modifier.fillMaxWidth().height(246.dp).focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                    itemsIndexed(list, { _, t -> t.key }) { i, t -> Poster(t, if (i == at) (if (s.id == shelfAt) focus else entry) else null, { lit = t; shelfAt = s.id; spots[s.id] = t.key; ui.spot[page] = "${s.id}\n${t.key}" }) }
+                                SideRow(Modifier.fillMaxWidth().height(246.dp).focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    itemsIndexed(list, { _, t -> t.key }) { i, t -> Poster(t, if (i == at) (if (s.id == shelfAt) focus else entry) else null, { focused = t; shelfAt = s.id; spots[s.id] = t.key; ui.spot[page] = "${s.id}\n${t.key}" }) }
                                     if (s.count > list.size) item("more") {
                                         Pressable({ ui.open(Page.Wall(kind, s)) }, Modifier.size(132.dp, 198.dp), rest = Ink.sheet, focus = if (at == list.size) (if (s.id == shelfAt) focus else entry) else null, grow = 1.05f, onFocus = { if (it) { shelfAt = s.id; spots[s.id] = "more"; ui.spot[page] = "${s.id}\nmore" } }) {
                                             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) { Txt("See all", style = Type.item); Soft(count(s.count, "title")) }
@@ -185,6 +187,7 @@ fun Wall(kind: Kind, shelf: app.dial.tv.data.Shelf?) {
     }
     val at = (target?.toIntOrNull() ?: 0).coerceAtMost((titles.size - 1).coerceAtLeast(0))
     LaunchedEffect(refocus, titles.isNotEmpty()) { if (ui.panel == null && titles.isNotEmpty()) { if (grid.layoutInfo.visibleItemsInfo.none { it.index == at }) grid.scrollToItem(at); focus.grab() } }
+    if (!byRemote) LaunchedEffect(grid) { snapshotFlow { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if (it > seen) seen = it } }
     Column(Modifier.fillMaxSize().padding(top = edgeY)) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = edgeX, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Txt(shelf?.name ?: if (kind == Kind.MOVIE) "All movies" else "All shows", style = Type.display); Txt(count(total, "title"), style = Type.body, color = Ink.soft) }
@@ -193,9 +196,9 @@ fun Wall(kind: Kind, shelf: app.dial.tv.data.Shelf?) {
         }
         // One row starts at the top edge, so no names are left over from the row above it.
         Pivoted(0f, with(LocalDensity.current) { 8.dp.toPx() }) {
-            LazyVerticalGrid(GridCells.Fixed(5), Modifier.fillMaxSize().focusGroup(), grid, PaddingValues(start = 20.dp, end = edgeX, top = 8.dp, bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Box { LazyVerticalGrid(if (byRemote) GridCells.Fixed(5) else GridCells.Adaptive(138.dp), Modifier.fillMaxSize().focusGroup(), grid, PaddingValues(start = 20.dp, end = edgeX, top = 8.dp, bottom = 120.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 gridItems(titles, { _, t -> t.key }) { i, t -> Poster(t, if (i == at) focus else null, { target = "$i"; ui.spot[id] = "$i"; if (i > seen) seen = i }, 138.dp) }
-            }
+            }; Scroller(grid) }
         }
     }
 }
@@ -257,15 +260,15 @@ fun Details(t: Title) {
                                 !ready -> Btn(if (t.kind == Kind.SHOW && show != null) "No episodes yet" else "Loading…", {}, focus = play, busy = show == null)
                                 t.kind == Kind.MOVIE -> {
                                     val mid = last != null && !last.done
-                                    Btn(if (mid) "Resume at ${timecode(last.position)}" else "Play", { if (mid) ui.playMovie(t, last.position, last.streamId) else ui.playMovie(t) }, icon = Icons2.Play, focus = play, onFocus = ::on)
+                                    Btn(if (mid) "Resume at ${timecode(last.position)}" else "Play", { if (mid) ui.playMovie(t, last.position, last.streamId) else ui.playMovie(t) }, icon = Icons2.Play, focus = play, main = true, onFocus = ::on)
                                     if (mid) Btn("Start over", { ui.playMovie(t) }, icon = Icons2.Restart, onFocus = ::on)
                                 }
-                                else -> next?.let { (i, pos) -> val e = episodes[i]; Btn((if (last == null) "Play" else if (pos > 0) "Resume" else "Play") + " season ${e.season}, episode ${e.number}", { ui.playEpisode(t, episodes, i, pos) }, icon = Icons2.Play, focus = play, onFocus = ::on) }
+                                else -> next?.let { (i, pos) -> val e = episodes[i]; Btn((if (last == null) "Play" else if (pos > 0) "Resume" else "Play") + " season ${e.season}, episode ${e.number}", { ui.playEpisode(t, episodes, i, pos) }, icon = Icons2.Play, focus = play, main = true, onFocus = ::on) }
                             }
                             val fav = lib.isFav(t)
                             Btn(if (fav) "In My list" else "Add to My list", { lib.toggleFav(t) }, icon = if (fav) Icons2.Star else Icons2.StarOff, on = fav, onFocus = ::on)
                             val trailer = (info?.trailer ?: show?.trailer).orEmpty()
-                            if (trailer.isNotEmpty()) Btn("Trailer", { if (!ui.openLink("https://www.youtube.com/watch?v=$trailer")) ui.say("The YouTube app isn't available to play this trailer.") }, icon = Icons2.Trailer, onFocus = ::on)
+                            if (trailer.isNotEmpty()) Btn("Trailer", { if (!ui.openLink("https://www.youtube.com/watch?v=$trailer")) ui.say(if (byRemote) "The YouTube app isn't available to play this trailer." else "The trailer couldn't be opened.") }, icon = Icons2.Trailer, onFocus = ::on)
                             if (t.kind == Kind.MOVIE && copies.size > 1) Btn("Versions", { ui.ask(Panel("Versions", "The best one for this ${Device.kind} is used unless you pick another.", copies.mapIndexed { n, c -> Choice(facts(Quality.label(c.quality.height).ifEmpty { "Standard" }, if (c.place == Places.ANY) null else Places.named(c.place), CINEMA.takeIf { app.dial.tv.core.Names.filmedInCinema(c.rawName) }), app.dial.tv.core.Names.plain(c.rawName), chosen = n == 0) { ui.playMovie(t, last?.takeIf { !it.done }?.position ?: 0, c.id) } })) }, icon = Icons2.Streams, onFocus = ::on)
                         }
                     }
@@ -280,7 +283,7 @@ fun Details(t: Title) {
                         val start = list.indexOfFirst { it.index == (if (epSpot >= 0) epSpot else next?.first) }.coerceAtLeast(0)
                         androidx.compose.runtime.key(season) {
                             Pivoted(0f, lead) {
-                                LazyRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { epFocus.requestFocus() } } }.focusGroup(), rememberLazyListState((start - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                SideRow(Modifier.fillMaxWidth().focusProperties { onEnter = { runCatching { epFocus.requestFocus() } } }.focusGroup(), rememberLazyListState((start - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                     itemsIndexed(list, { _, e -> e.value.id }) { n, (i, e) -> EpisodeCard(t, e, seen.firstOrNull { it.streamId == e.id }, if (n == start) epFocus else null, { epSpot = i; ui.spot["details:${t.key}"] = "$i" }) { p -> ui.playEpisode(t, episodes, i, p) } }
                                 }
                             }
@@ -290,7 +293,7 @@ fun Details(t: Title) {
                 if (similar.isNotEmpty()) item("similar") {
                     Column {
                         Txt("More like this", Modifier.padding(start = 20.dp, top = 28.dp, bottom = 12.dp), Type.heading)
-                        Pivoted(0f, lead) { LazyRow(Modifier.fillMaxWidth().focusGroup(), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) { itemsIndexed(similar, { _, x -> x.key }) { _, x -> Poster(x, null, { epSpot = -1 }) } } }
+                        Pivoted(0f, lead) { SideRow(Modifier.fillMaxWidth().focusGroup(), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) { itemsIndexed(similar, { _, x -> x.key }) { _, x -> Poster(x, null, { epSpot = -1 }) } } }
                     }
                 }
             }

@@ -1,5 +1,25 @@
 package app.dial.tv
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.window.WindowPosition
+import app.dial.tv.device.OnlyOne
+import app.dial.tv.device.darkFrame
+import app.dial.tv.device.lastPlace
+import app.dial.tv.device.mark
+import java.awt.Dimension
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import app.dial.tv.ui.Screen
+import app.dial.tv.ui.Pointing
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -74,7 +94,8 @@ class DialPc(val home: File, clock: () -> Long = System::currentTimeMillis, pict
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", "Dial/${Device.version} (Windows)").build()) }.build()
-    val library = Library(Prefs(FileStore(File(home, "settings.json")), WindowsVault), Db(JdbcSql(File(home, "dial.db"))), http, scope, picturesFrom = picturesFrom, clock = clock)
+    val store = FileStore(File(home, "settings.json"))
+    val library = Library(Prefs(store, WindowsVault), Db(JdbcSql(File(home, "dial.db"))), http, scope, picturesFrom = picturesFrom, clock = clock)
     val engine = MpvEngine(scope)
     val playback = Playback(library, engine, scope, ::online)
     val ui = Ui(library, playback, scope, openLink = { runCatching { Desktop.getDesktop().browse(URI(it)) }.isSuccess }, homeAddress = PhoneSetup::homeAddress)
@@ -96,25 +117,46 @@ private fun Picture(engine: MpvEngine, modifier: Modifier) = Canvas(modifier.onS
 }
 
 /** The whole window's contents, and what its keys do. The window itself only knows how to go full screen. */
-class Desk(private val app: DialPc, private val isWide: () -> Boolean, private val wide: (Boolean) -> Unit) {
+class Desk(private val app: DialPc, private val isWide: () -> Boolean, private val setWide: (Boolean) -> Unit) {
+    init { app.ui.window = object : Screen { override val wide get() = isWide(); override fun wide(on: Boolean) = setWide(on) } }
+    private val arrows = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Tab)
     fun before(e: KeyEvent): Boolean {
         if (e.type == KeyEventType.KeyDown) Held.down(e.key) else if (e.type == KeyEventType.KeyUp) Held.up()
+        if (e.type == KeyEventType.KeyDown && e.key in arrows) Pointing.on = false
         if (e.type != KeyEventType.KeyDown || !Held.first) return false
-        return when (e.key) { Key.F11 -> { wide(!isWide()); true }; else -> false }
+        return when (e.key) { Key.F11 -> { setWide(!isWide()); true }; else -> false }
     }
     fun after(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown || e.key != Key.Escape || !Held.first) return false
-        if (BackKeys.press()) return true
-        if (isWide()) wide(false) else app.ui.back()
-        return true
+        back(); return true
+    }
+
+    /** Esc, and the mouse's own back button. A window that fills the screen gets its size back before the picture closes. */
+    private fun back() {
+        val ui = app.ui
+        if (ui.panel != null) ui.back() else if (BackKeys.press()) Unit else if (ui.play.fullScreen && isWide()) setWide(false) else if (!ui.back() && isWide()) setWide(false)
+    }
+
+    /** Notices whether the mouse or the keys are in use, before anything else sees the event. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private val watching = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            var at = Offset.Unspecified
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial); val to = e.changes.first().position
+                if (e.type == PointerEventType.Press || e.type == PointerEventType.Scroll || e.type == PointerEventType.Move && at != Offset.Unspecified && to != at) Pointing.on = true
+                if (e.type == PointerEventType.Press && e.button == PointerButton.Back) { e.changes.forEach { it.consume() }; back() }
+                at = to
+            }
+        }
     }
 
     @Composable
-    fun Content(width: Int, height: Int) {
+    fun Content(width: Int, height: Int, screen: Float = 1f) {
         val ui = app.ui; val play = app.playback
-        // The screens were drawn for a television 960 units wide. A desk is closer than a couch, so more fits.
-        val scale = minOf(width / 1180f, height / 664f).coerceAtLeast(0.6f)
-        CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) { App(ui) { m -> Picture(app.engine, m) } }
+        // The screens were drawn for a television 960 units wide. A desk is closer than a couch, so more fits, and past a point a bigger window shows more instead of everything larger.
+        val scale = minOf(width / 1180f, height / 664f).coerceIn(0.6f, 1.3f * screen)
+        CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) { Box(watching) { App(ui) { m -> Picture(app.engine, m) } } }
         LaunchedEffect(app.library.prefs.captions) { app.engine.captions(app.library.prefs.captions) }
         LaunchedEffect(ui.bar, height) { app.engine.lift(if (height > 0) ui.bar * 100 / height else 0) }
         LaunchedEffect(Unit) {
@@ -126,15 +168,31 @@ class Desk(private val app: DialPc, private val isWide: () -> Boolean, private v
 
 fun main() {
     val home = System.getProperty("dial.home")?.let(::File) ?: File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Dial")
+    val only = OnlyOne(home)
+    if (!only.first) return only.callOther()
     Logos.source = { Thread.currentThread().contextClassLoader.getResourceAsStream("logos.txt")!!.bufferedReader() }
     application {
         val app = remember { DialPc(home).also { a -> SingletonImageLoader.setSafe(a::pictures) } }
-        val window = rememberWindowState(width = 1280.dp, height = 760.dp)
-        var before by remember { mutableStateOf(WindowPlacement.Floating) }
+        val was = remember { lastPlace(app.store.text("window")) }
+        val window = rememberWindowState(if (app.store.bool("windowMax") == true) WindowPlacement.Maximized else WindowPlacement.Floating,
+            position = if (was == null) WindowPosition(Alignment.Center) else WindowPosition(was.x.dp, was.y.dp), size = if (was == null) DpSize(1280.dp, 780.dp) else DpSize(was.width.dp, was.height.dp))
+        var before by remember { mutableStateOf(WindowPlacement.Floating) }; var open by remember { mutableStateOf(true) }
         val desk = remember { Desk(app, { window.placement == WindowPlacement.Fullscreen }) { on -> if (on) { before = window.placement; window.placement = WindowPlacement.Fullscreen } else window.placement = before } }
-        Window({ app.playback.stop(); app.engine.release(); exitApplication() }, window, title = "Dial", onPreviewKeyEvent = desk::before, onKeyEvent = desk::after) {
+        // Gone at once for the viewer; the place in a movie is still being written down.
+        fun close() { open = false; app.playback.stop(); app.scope.launch { delay(500); app.engine.release(); exitApplication() } }
+        Window(::close, window, visible = open, title = "Dial", onPreviewKeyEvent = desk::before, onKeyEvent = desk::after) {
+            remember { this.window.apply { minimumSize = Dimension(900, 580); iconImages = listOf(16, 20, 24, 32, 48, 64, 128, 256).map(::mark); background = java.awt.Color(0x0C0E12) } }
+            LaunchedEffect(Unit) { darkFrame(this@Window.window) }
+            LaunchedEffect(Unit) { while (true) { delay(600); if (withContext(Dispatchers.IO) { only.called() }) { window.isMinimized = false; this@Window.window.toFront(); this@Window.window.requestFocus() } } }
+            LaunchedEffect(Unit) {
+                snapshotFlow { Triple(window.placement, window.position, window.size) }.drop(1).collectLatest { (how, at, size) ->
+                    delay(600)
+                    if (how != WindowPlacement.Fullscreen) app.store.put("windowMax", how == WindowPlacement.Maximized)
+                    if (how == WindowPlacement.Floating && at.isSpecified && !window.isMinimized) app.store.put("window", listOf(at.x, at.y, size.width, size.height).joinToString(",") { "${it.value.toInt()}" })
+                }
+            }
             val px = LocalWindowInfo.current.containerSize
-            desk.Content(px.width, px.height)
+            desk.Content(px.width, px.height, LocalDensity.current.density)
         }
     }
 }

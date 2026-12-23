@@ -74,7 +74,10 @@ class Stage(val width: Int = 1280, val height: Int = 720, signedIn: Boolean = tr
     // ---- Keyboard and mouse ----
     private fun key(k: Key, t: KeyEventType, letter: Int) = ui { scene.sendKeyEvent(KeyEvent(k, t, letter)) }
     fun press(k: Key, times: Int = 1) = repeat(times) { key(k, KeyEventType.KeyDown, 0); key(k, KeyEventType.KeyUp, 0); pause(160) }
-    fun type(s: String) = s.forEach { c -> val k = Key(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(c.code)); key(k, KeyEventType.KeyDown, c.code); key(k, KeyEventType.KeyUp, c.code); pause(40) }
+    fun type(s: String) = s.forEach { c -> val k = Key(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(c.code)); key(k, KeyEventType.KeyDown, c.code)
+        // The letter itself arrives as an event of its own, as it does from Windows.
+        ui { scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = java.awt.event.KeyEvent(java.awt.Label(), java.awt.event.KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, c))) }
+        key(k, KeyEventType.KeyUp, c.code); pause(40) }
     fun move(at: Offset) { ui { scene.sendPointerEvent(PointerEventType.Move, at) }; pause(120) }
     fun click(at: Offset, times: Int = 1) { move(at); repeat(times) { ui { scene.sendPointerEvent(PointerEventType.Press, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary); }; Thread.sleep(20); ui { scene.sendPointerEvent(PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary) }; pause(60) }; pause(300) }
     fun rightClick(at: Offset) { move(at); ui { scene.sendPointerEvent(PointerEventType.Press, at, button = androidx.compose.ui.input.pointer.PointerButton.Secondary); scene.sendPointerEvent(PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Secondary) }; pause(350) }
@@ -83,7 +86,7 @@ class Stage(val width: Int = 1280, val height: Int = 720, signedIn: Boolean = tr
     // ---- Reading the screen ----
     private fun nodes(): List<SemanticsNode> = ui { val out = ArrayList<SemanticsNode>(); fun go(n: SemanticsNode) { out += n; n.children.forEach(::go) }; scene.semanticsOwners.forEach { go(it.unmergedRootSemanticsNode) }; out }
     private fun words(n: SemanticsNode) = (n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString(" | ")
-    fun find(text: String, nth: Int = 0): Offset = nodes().filter { text.lowercase() in words(it).lowercase() }.map { it.boundsInRoot }.filter { it.width > 0 && it.height > 0 }.getOrNull(nth)?.center ?: run { shot("FAILED-find"); throw AssertionError("“$text” isn't on screen") }
+    fun find(text: String, nth: Int = 0): Offset = nodes().filter { text.lowercase() in words(it).lowercase() }.sortedBy { if (words(it) == text) 0 else 1 }.map { it.boundsInRoot }.filter { it.width > 0 && it.height > 0 }.getOrNull(nth)?.center ?: run { shot("FAILED-find"); throw AssertionError("“$text” isn't on screen") }
     fun has(text: String) = nodes().any { text.lowercase() in words(it).lowercase() && it.boundsInRoot.width > 0 }
     fun click(text: String, nth: Int = 0) = click(find(text, nth))
     private fun all(x: SemanticsNode): String = (listOf(words(x)) + x.children.map { all(it) }).filter { it.isNotEmpty() }.joinToString(" | ")
