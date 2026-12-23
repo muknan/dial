@@ -264,6 +264,13 @@ class TitlesTourTest : Tour() {
         press(back); pause(); tab(Tab.HOME); pause(700); shot("83-home-continue"); expect("Continue watching")
     }
 
+    @Test fun `movies that didn't come say so and offer another try`() {
+        provider.movieList = "fail"; tab(Tab.MOVIES); lib.db.replaceTitles(Kind.MOVIE, emptyList(), emptyList())
+        compose.runOnUiThread { lib.refreshInBackground() }; until("it says so") { lib.sync == null && onScreen("Your movies didn't arrive") }; pause(600); shot("76-movies-missed"); expectFocus("Try again")
+        val hold = java.util.concurrent.CountDownLatch(1); provider.movieHold = hold; provider.movieList = ""; press(ok); until("it tries again") { onScreen("Your movies are on the way") }; pause(300)
+        press(ok); pause(300); assertEquals("a second press stays here", Tab.MOVIES, ui.tab); expectFocus("Trying again"); shot("76-movies-trying"); hold.countDown(); until("they came") { lib.hasMovies }; pause(900); expectFocus("All movies")
+    }
+
     @Test fun `climbing back up never skips a shelf`() {
         tab(Tab.MOVIES); pause(600)
         val ids = lib.movieShelves.map { it.id }; fun here() = ids.indexOf(ui.spot["MOVIE"]!!.substringBefore('\n'))

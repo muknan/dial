@@ -1,7 +1,7 @@
 // The heavy work, away from the screen: reading the provider's lists, sorting them with the shared rules, and reading the guide.
 import * as rules from '../rules/rules.mjs'
 import * as net from './net'
-import { eachGuide, put, replaceGuide } from './store'
+import { eachGuide, get, put, replaceGuide } from './store'
 import { read } from './xmltv'
 import type { Channel, Kind, Login, Pack, Programme, Shelf, Title, Titles } from './types'
 
@@ -25,6 +25,8 @@ const work = {
   },
   async titles(l: Login, k: Kind, places: string[]): Promise<Titles> {
     const cats = await net.categories(l, k); const rows = cats.length ? await net.titles(l, k) : []
+    // As with channels: an empty answer where there used to be titles is a hiccup.
+    if (!rows.length && (await get<Titles>(k))?.titles.length) throw new net.ProviderError('Your provider sent an empty list, so the last one was kept.')
     const r = rules.titles(rows, cats, places) as { titles: Title[]; shelves: Shelf[] }; const n: Record<string, number> = {}
     for (const t of r.titles) { t.kind = k; for (const s of t.shelves) n[s] = (n[s] ?? 0) + 1 }
     const out = { titles: r.titles, shelves: r.shelves.map(s => ({ ...s, count: n[s.id] ?? 0 })).filter(s => s.count) }

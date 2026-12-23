@@ -81,6 +81,7 @@ function tick() {
   if (++ticks % 40 === 0 || Date.now() - scheduleAt > HOUR) loadSchedule().catch(() => {})
   if (ticks % 12 === 0) lookAround()
   if (signedIn.value && !document.hidden && !sync.value && (Date.now() - prefs.syncedAt.value > 12 * HOUR || prefs.listVersion.value < LISTS) && Date.now() > retryAt) refreshSoon()
+  else if (signedIn.value && !document.hidden && !sync.value && prefs.missed.value.length && Date.now() > missedAt) getMissed()
 }
 export function refreshSoon() { retryAt = Date.now() + HOUR / 2; refresh().catch(() => {}) }
 
@@ -124,8 +125,9 @@ export async function signOut() {
 
 let running: Promise<void> | null = null
 /** Live first (seconds), then movies, shows and the guide; the app is usable as soon as live is in. */
-export function refresh(onLive: () => void = () => {}): Promise<void> {
-  const next = (running ?? Promise.resolve()).catch(() => {}).then(() => refreshAll(onLive)); running = next; next.catch(() => {}).finally(() => { if (running === next) running = null })
+export const refresh = (onLive: () => void = () => {}) => queue(() => refreshAll(onLive))
+function queue(work: () => Promise<void>): Promise<void> {
+  const next = (running ?? Promise.resolve()).catch(() => {}).then(work); running = next; next.catch(() => {}).finally(() => { if (running === next) running = null })
   return next
 }
 async function refreshAll(onLive: () => void) {
@@ -135,8 +137,7 @@ async function refreshAll(onLive: () => void) {
     sync.value = 'Sorting your channels…'
     if (!fresh) remember(await ask.account(l))
     await refreshLive(l); onLive()
-    sync.value = 'Getting movies…'; await refreshTitles(l, 'MOVIE')
-    sync.value = 'Getting shows…'; await refreshTitles(l, 'SHOW')
+    await getTitles(l, 'MOVIE'); await getTitles(l, 'SHOW')
     prefs.syncedAt.value = Date.now(); prefs.listVersion.value = LISTS
     shut.value = false
   } catch (e) { problem.value = (e as ProviderError).say ?? 'Something went wrong. Try again.'; shut.value = (e as ProviderError).why === 'http'; throw e } finally { sync.value = '' }
@@ -160,7 +161,22 @@ async function refreshLive(l: Login) {
   liveReadAt = Date.now(); lookAround()
 }
 /** Not every provider has movies or shows; that must not stop live TV from working. */
-async function refreshTitles(l: Login, k: Kind) { try { const t = await ask.titles(l, k, titlePlaces()); titles.value = { ...titles.value, [k]: t }; known.clear() } catch (e) { console.warn('Part of the refresh failed:', (e as ProviderError).say) } }
+async function getTitles(l: Login, k: Kind) {
+  sync.value = k === 'MOVIE' ? 'Getting movies…' : 'Getting shows…'; getting.value = k
+  const others = () => prefs.missed.value.filter(x => x !== k)
+  try { const t = await ask.titles(l, k, titlePlaces()); titles.value = { ...titles.value, [k]: t }; known.clear(); prefs.missed.value = others() }
+  catch (e) { console.warn('Part of the refresh failed:', (e as ProviderError).say); missedAt = Date.now() + HOUR / 6; prefs.missed.value = [...others(), k] }
+  finally { getting.value = null }
+}
+const getting = signal<Kind | null>(null); let missedAt = 0
+/** Whether movies (or shows) are here, and if not, why: a missing page would leave the viewer guessing. */
+export const arrival = (k: Kind): 'here' | 'coming' | 'missed' | 'none' => countOf(k) > 0 ? 'here' : getting.value === k ? 'coming' : prefs.missed.value.includes(k) ? 'missed' : prefs.syncedAt.value ? 'none' : sync.value ? 'coming' : 'missed'
+/** Asks again for just the movies or shows that didn't come. */
+export function getMissed() {
+  if (!prefs.syncedAt.value) return refreshSoon()
+  missedAt = Date.now() + HOUR / 6
+  queue(async () => { const l = login.value; if (!l) return; try { for (const k of prefs.missed.value) await getTitles(l, k) } finally { sync.value = '' } }).catch(() => {})
+}
 
 /** Event names change through the day; opening Live events checks for new ones if the list is half an hour old. */
 export function freshenEvents() {

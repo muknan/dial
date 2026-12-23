@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dial.tv.data.Arrival
+import app.dial.tv.data.Kind
 import app.dial.tv.data.Reminder
 import app.dial.tv.player.Fit
 import app.dial.tv.player.Status
@@ -190,7 +192,7 @@ private fun Rail(modifier: Modifier) {
     LeaveEffect { ui.menu = false }
     val width by animateDpAsState(if (open) 216.dp else railWidth, tween(160), label = "rail")
     val current = remember { FocusRequester() }
-    val tabs = Tab.entries.filter { (it != Tab.MOVIES || lib.hasMovies) && (it != Tab.SHOWS || lib.hasShows) }
+    val tabs = Tab.entries.filter { it == ui.tab || (it != Tab.MOVIES || lib.arrival(Kind.MOVIE) != Arrival.NONE) && (it != Tab.SHOWS || lib.arrival(Kind.SHOW) != Arrival.NONE) }
     Box(modifier.fillMaxHeight().width(width).then(if (open) Modifier else Modifier.background(Ink.page))) {
         Column(
             Modifier.fillMaxHeight().width(width).padding(start = if (byRemote) 22.dp else 14.dp, end = if (byRemote) 0.dp else 10.dp, top = edgeY, bottom = edgeY).onFocusChanged { ui.menu = it.hasFocus }

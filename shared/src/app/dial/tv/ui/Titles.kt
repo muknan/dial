@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.dial.tv.core.Places
 import app.dial.tv.core.Quality
+import app.dial.tv.data.Arrival
 import app.dial.tv.data.Episode
 import app.dial.tv.data.Kind
 import app.dial.tv.data.MovieInfo
@@ -89,7 +90,32 @@ private fun meta(t: Title, minutes: Int = 0) = facts(if (t.year > 0) "${t.year}"
 
 /** Movies or shows: shelves of posters with the focused one described above them. */
 @Composable
-fun Shelves(kind: Kind) {
+fun Shelves(kind: Kind) { val a = LocalUi.current.lib.arrival(kind); if (a == Arrival.HERE) Shelved(kind) else Unready(kind, a) }
+
+/** Instead of the shelves while there are none: what's going on, and something to press. */
+@Composable
+private fun Unready(kind: Kind, a: Arrival) {
+    val ui = LocalUi.current; val refocus = LocalRefocus.current; val focus = remember { FocusRequester() }
+    val what = if (kind == Kind.MOVIE) "movies" else "shows"
+    LaunchedEffect(refocus, a) { if (ui.panel == null) focus.grab() }
+    Row(Modifier.fillMaxSize().padding(start = 20.dp, end = edgeX, top = edgeY)) {
+        Column(Modifier.weight(1f)) {
+            Txt(if (kind == Kind.MOVIE) "Movies" else "Shows", style = Type.display)
+            Empty(
+                when (a) { Arrival.COMING -> "Your $what are on the way"; Arrival.MISSED -> "Your $what didn't arrive"; else -> "No $what here" },
+                when (a) { Arrival.COMING -> "The first time can take a minute or two. Live TV is ready now."; Arrival.MISSED -> "Your provider didn't send them. Dial tries again by itself every few minutes."; else -> "Your provider has none for the countries you picked." },
+                Modifier.padding(top = 40.dp),
+            ) {
+                // The same button stays in place while it tries: one that turned into another would take a press meant for the first.
+                if (a == Arrival.MISSED || kind in ui.lib.prefs.missed) Btn(if (a == Arrival.COMING) "Trying again…" else "Try again", { ui.lib.getMissed() }, busy = a == Arrival.COMING, focus = focus) else Btn("Live TV", { ui.go(Tab.LIVE) }, icon = Icons2.Live, focus = focus)
+            }
+        }
+        StatusLine()
+    }
+}
+
+@Composable
+private fun Shelved(kind: Kind) {
     val ui = LocalUi.current; val lib = ui.lib; val refocus = LocalRefocus.current
     val shelves = if (kind == Kind.MOVIE) lib.movieShelves else lib.showShelves
     val page = kind.name; val focus = remember { FocusRequester() }

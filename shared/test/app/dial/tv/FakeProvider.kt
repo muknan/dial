@@ -32,6 +32,10 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
     /** How long the channel list takes to arrive, in milliseconds. */
     @Volatile var lag = 0L
     var emptyLive = false
+    /** What asking for movies gives: them, "fail", or "empty". */
+    @Volatile var movieList = ""
+    /** Holds the movie list back until it is let go. */
+    @Volatile var movieHold: java.util.concurrent.CountDownLatch? = null
     /** Files to send for channels and for movies; without them every stream is missing. */
     var clip: File? = null; var film: File? = null
     /** Streams that are always missing. */
@@ -130,7 +134,7 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
                 return when (action) {
                     "player_api.php" -> ok("""{"user_info":{"username":"mary","auth":1,"status":"Active","exp_date":"1830000000","max_connections":"$maxConnections","active_cons":0,"allowed_output_formats":["m3u8","ts"]},"server_info":{"timezone":"Europe/London"}}""")
                     "get_live_categories" -> ok(cats(liveCats)); "get_live_streams" -> { Thread.sleep(lag); ok(live()) }
-                    "get_vod_categories" -> ok(cats(vodCats)); "get_vod_streams" -> ok(vod())
+                    "get_vod_categories" -> ok(if (movieList == "empty") "[]" else cats(vodCats)); "get_vod_streams" -> { movieHold?.await(20, java.util.concurrent.TimeUnit.SECONDS); if (movieList == "fail") MockResponse.Builder().code(500).build() else ok(vod()) }
                     "get_series_categories" -> ok(cats(showCats)); "get_series" -> ok(series())
                     "get_series_info" -> ok(seriesInfo()); "get_vod_info" -> ok(movieInfo())
                     "get_short_epg" -> ok(short(u.queryParameter("stream_id")!!.toInt())); "xmltv.php" -> ok(guide())

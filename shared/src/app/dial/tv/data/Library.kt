@@ -48,6 +48,9 @@ private const val BATCH = 2000
 /** Goes up when an update reads the lists in a new way, so they're fetched again at once instead of half a day later. */
 private const val LISTS = 11
 
+/** Where movies or shows have got to. NONE: the provider has none for the chosen countries. */
+enum class Arrival { HERE, COMING, MISSED, NONE }
+
 /** Everything the screens show. Lives as long as the app; reads are Compose state, writes go to the database too. */
 class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, private val scope: CoroutineScope, picturesFrom: String = "", val clock: () -> Long = System::currentTimeMillis) {
     var api: Xtream? by mutableStateOf(prefs.login?.let { Xtream(http, it) }); private set
@@ -94,6 +97,16 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     val signedIn: Boolean get() = api != null && prefs.places.isNotEmpty()
     val hasMovies: Boolean get() = movieShelves.isNotEmpty()
     val hasShows: Boolean get() = showShelves.isNotEmpty()
+    private var getting by mutableStateOf<Kind?>(null)
+    private var missedAt = 0L
+    /** Whether movies (or shows) are here, and if not, why: a missing page would leave the viewer guessing. */
+    fun arrival(kind: Kind): Arrival = when {
+        if (kind == Kind.MOVIE) hasMovies else hasShows -> Arrival.HERE
+        getting == kind -> Arrival.COMING
+        kind in prefs.missed -> Arrival.MISSED
+        prefs.syncedAt == 0L -> if (sync != null) Arrival.COMING else Arrival.MISSED
+        else -> Arrival.NONE
+    }
 
     /** How long each part of a refresh takes, for the log. */
     private inline fun <T> timed(what: String, block: () -> T): T { val t = System.nanoTime(); return block().also { Journal.i("$what took ${(System.nanoTime() - t) / 1_000_000} ms") } }
@@ -142,6 +155,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             now = clock()
             if (++n % 40 == 0) { loadSchedule(); reminders = io { db.reminders(clock()) } }
             if (signedIn && sync == null && (clock() - prefs.syncedAt > 12 * HOUR || prefs.listVersion < LISTS) && clock() > retryAt) refreshInBackground()
+            else if (signedIn && sync == null && prefs.missed.isNotEmpty() && clock() > missedAt) getMissed()
             delay(15_000)
         }
     }
@@ -225,9 +239,9 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
                 refreshLive(x)
                 onLive()
                 sync = Sync("Getting movies…", .35f)
-                optional { refreshTitles(x, Kind.MOVIE) }
+                getTitles(x, Kind.MOVIE)
                 sync = Sync("Getting shows…", .7f)
-                optional { refreshTitles(x, Kind.SHOW) }
+                getTitles(x, Kind.SHOW)
                 prefs.syncedAt = clock(); prefs.listVersion = LISTS
             } catch (e: ProviderError) {
                 problem = e.say
@@ -238,7 +252,23 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     }
 
     /** Not every provider has movies or shows; that must not stop live TV from working. */
-    private inline fun optional(block: () -> Unit) = try { block() } catch (e: ProviderError) { Journal.w("Part of the refresh failed: ${e.say}") }
+    private suspend fun getTitles(x: Xtream, kind: Kind) {
+        getting = kind
+        try { refreshTitles(x, kind); prefs.missed -= kind }
+        catch (e: ProviderError) { Journal.w("Part of the refresh failed: ${e.say}"); missedAt = clock() + HOUR / 6; prefs.missed += kind }
+        finally { getting = null }
+    }
+    /** Asks again for just the movies or shows that didn't come. */
+    fun getMissed() {
+        if (prefs.syncedAt == 0L) return refreshInBackground()
+        missedAt = clock() + HOUR / 6
+        scope.launch {
+            refreshing.withLock {
+                val x = api ?: return@launch
+                try { for (k in prefs.missed) { sync = Sync(if (k == Kind.MOVIE) "Getting movies…" else "Getting shows…", .5f); getTitles(x, k) } } finally { sync = null }
+            }
+        }
+    }
 
     private suspend fun refreshLive(x: Xtream) {
         var places = emptyMap<String, Int>()
@@ -282,7 +312,10 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             val rank = places.withIndex().associate { it.value to it.index }
             val cats = HashMap<String, Parsed>()
             val order = ArrayList<Parsed>()
-            for ((id, raw) in x.categories(kind)) {
+            val listed = x.categories(kind)
+            // As with channels: an empty answer where there used to be titles is a hiccup.
+            if (listed.isEmpty() && db.count(kind) > 0) throw ProviderError("Your provider sent an empty list, so the last one was kept.")
+            for ((id, raw) in listed) {
                 val p = Names.category(raw).let { it.copy(place = it.place ?: Places.ANY) }
                 if (p.place in rank) { cats[id] = p; order += p }
             }

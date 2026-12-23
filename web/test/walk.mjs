@@ -202,6 +202,21 @@ const alone = {
       await go('http://localhost:9', 'secret'); await page.getByText("Couldn't reach that server.").waitFor(); await go('not an address', 'secret'); await until('it says so', async () => (await page.locator('.wrong').innerText()).trim().length > 10); await go(at, 'secret'); await page.getByRole('button', { name: 'Start watching' }).waitFor()
     } finally { await page.context().close(); p.stop() }
   },
+  async "laptop · movies that are late or don't come say so, and can be asked for again"(b, s) {
+    const p = provider({ clips }), at = await p.start(), { page } = await visit(b, 'laptop', s.url), shot = async n => { if (process.env.SHOT) await page.waitForTimeout(400), await page.screenshot({ path: `${process.env.SHOT}/${n}.png` }) }; page.setDefaultTimeout(12_000)
+    let arrive; p.state.moviesHeld = new Promise(ok => { arrive = ok }); p.state.movies = 'fail'
+    try {
+      await signIn(page, at); await rail(page, 'Movies').click(); await page.getByText('Your movies are on the way').waitFor(); await shot('coming')
+      arrive(); await page.getByText("Your movies didn't arrive").waitFor(); await shot('missed'); const ended = () => until('the refresh ends', async () => !await page.locator('.busy').count()); await ended()
+      // Opening Dial again tries by itself, and a press on the button meanwhile stays on this page.
+      p.state.moviesHeld = new Promise(ok => { arrive = ok }); await page.reload(); await rail(page, 'Movies').click(); await page.getByText('Your movies are on the way').waitFor(); await page.locator('.empty .btn').click({ force: true })
+      await page.getByRole('button', { name: 'Trying again…' }).waitFor(); await shot('trying'); arrive(); await page.getByText("Your movies didn't arrive").waitFor(); await ended(); const live = () => p.state.asked.filter(a => a === 'get_live_streams').length, was = live()
+      p.state.movies = ''; await page.getByRole('button', { name: 'Try again' }).click(); const film = page.locator('.poster', { hasText: 'Harbour Lights' }).first(); await film.waitFor(); assert.equal(live(), was, 'only what was missing is asked for')
+      // An empty answer later on doesn't take them away.
+      p.state.movies = 'empty'; const n = p.state.asked.length; await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Refresh lists now/ }).click(); await until('the lists are asked for again', async () => p.state.asked.slice(n).includes('get_series')); await until('the refresh ends', async () => !await page.locator('.busy').count())
+      await page.reload(); await rail(page, 'Movies').click(); await film.waitFor()
+    } finally { await page.context().close(); p.stop() }
+  },
   async "laptop · talk on a sports channel doesn't wear a film's poster"(b, s) {
     const p = provider({ clips, pictures: true }), at = await p.start(), { page } = await visit(b, 'laptop', s.url)
     try {

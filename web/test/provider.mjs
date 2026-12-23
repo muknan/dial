@@ -72,7 +72,7 @@ export function provider({ clips = '', cors = true, pictures = false } = {}) {
     }
     const action = p[0] === 'xmltv.php' ? 'xmltv' : p[0] === 'player_api.php' ? q.get('action') ?? '' : null; if (action === null) return end(404); state.asked.push(action || 'account')
     if (q.get('username') !== state.user || q.get('password') !== state.pass) return end(200, JSON.stringify({ user_info: { auth: 0 } }), 'application/json')
-    if (action === 'xmltv') return end(200, guide(), 'application/xml'); const a = answer(action, q); return a ? end(200, JSON.stringify(a), 'application/json') : end(404)
+    if (action === 'xmltv') return end(200, guide(), 'application/xml'); if (action === 'get_vod_streams') { await state.moviesHeld; if (state.movies === 'fail') return end(500) } if (action === 'get_vod_categories' && state.movies === 'empty') return end(200, '[]', 'application/json'); const a = answer(action, q); return a ? end(200, JSON.stringify(a), 'application/json') : end(404)
   })
   return { state, server, start: (port = 0) => new Promise(ok => server.listen(port, '127.0.0.1', () => ok(`http://localhost:${server.address().port}`))), stop: () => { server.closeAllConnections(); server.close() } }
 }

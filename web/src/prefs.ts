@@ -1,6 +1,7 @@
 // Settings the screens read directly: changing one redraws whatever shows it.
 import { signal, type Signal } from '@preact/signals'
 import { ownRegion } from '../rules/rules.mjs'
+import type { Kind } from './types'
 
 const all: { key: string; s: Signal<any>; d: any }[] = []
 function saved<T>(key: string, d: T): Signal<T> {
@@ -15,7 +16,7 @@ export const prefs = {
   maxHeight: saved('maxHeight', 0), preview: saved('preview', true), previewSound: saved('previewSound', true), autoNext: saved('autoNext', true),
   adult: saved('adult', false), pin: saved('pin', ''), startLive: saved('startLive', false), guideShift: saved('guideShift', 0),
   hlsOnly: saved('hlsOnly', false), form: saved<'ts' | 'hls' | ''>('form', ''), captions: saved('captions', false), clock: saved('clock', 0),
-  connections: saved('connections', 0), expires: saved('expires', 0), syncedAt: saved('syncedAt', 0), guideAt: saved('guideAt', 0), listVersion: saved('listVersion', 0), lastChannel: saved('lastChannel', ''),
+  connections: saved('connections', 0), expires: saved('expires', 0), syncedAt: saved('syncedAt', 0), guideAt: saved('guideAt', 0), listVersion: saved('listVersion', 0), missed: saved<Kind[]>('missed', []), lastChannel: saved('lastChannel', ''),
   seenPick: saved('introPick', false), packs: saved<string[]>('packs', []), packsOut: saved<string[]>('packsOut', []), placeCounts: saved<Record<string, number>>('placeCounts', {}),
   replays: saved<Record<string, number>>('replays', {}), large: saved('largeText', false), volume: saved('volume', 100), webPictures: saved('webPictures', true),
 }

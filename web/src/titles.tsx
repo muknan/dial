@@ -1,9 +1,10 @@
 // Movies and shows: shelves of posters, everything on one page, and the page of one title.
 import { useSignal } from '@preact/signals'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
-import { Art, Btn, Head, Line, Long, Poster, Shelf as Row, Side, press, usePlace, useSeen } from './parts'
+import { Art, Btn, Empty, Head, Line, Long, Poster, Shelf as Row, Side, press, usePlace, useSeen } from './parts'
 import * as lib from './library'
 import * as net from './net'
+import { prefs } from './prefs'
 import * as ui from './ui'
 import { cinema, placeName, qualityName, streamName } from '../rules/rules.mjs'
 import { count, episodeName, facts, runtime, timecode } from './words'
@@ -18,7 +19,18 @@ function Shelved({ k, s }: { k: Kind; s: Shelf }) {
   return <div ref={ref} class="lazyshelf" id={`shelf-${s.id}`}>{on.value ? <Row id={s.id} title={s.name}>{list.map(t => <Poster key={t.key} t={t} />)}{s.count > list.length && <button type="button" class="poster all" onClick={() => ui.open({ is: 'wall', kind: k, shelf: s })}><span class="pic"><span><b>See all</b><span class="soft">{count(s.count, 'title')}</span></span></span></button>}</Row> : <section class="shelf"><h2>{s.name}</h2></section>}</div>
 }
 
-export function Shelves({ k }: { k: Kind }) {
+/** Instead of the shelves while there are none: what's going on, and something to press. */
+function Unready({ k, a }: { k: Kind; a: 'coming' | 'missed' | 'none' }) {
+  const what = k === 'MOVIE' ? 'movies' : 'shows', again = prefs.missed.value.includes(k)
+  return <div class="page"><Head title={k === 'MOVIE' ? 'Movies' : 'Shows'} />
+    <Empty title={a === 'coming' ? `Your ${what} are on the way` : a === 'missed' ? `Your ${what} didn't arrive` : `No ${what} here`}
+      say={a === 'coming' ? 'The first time can take a minute or two. Live TV is ready now.' : a === 'missed' ? "Your provider didn't send them. Dial tries again by itself every few minutes." : 'Your provider has none for the countries you picked.'}>
+      {/* The same button stays in place while it tries: one that turned into another would take a press meant for the first. */}
+      {again || a === 'missed' ? <Btn main icon="restart" busy={a === 'coming'} label={a === 'coming' ? 'Trying again…' : 'Try again'} act={lib.getMissed} /> : <Btn icon="live" label="Live TV" act={() => ui.go('LIVE')} />}</Empty></div>
+}
+
+export function Shelves({ k }: { k: Kind }) { const a = lib.arrival(k); return a === 'here' ? <All k={k} /> : <Unready k={k} a={a} /> }
+function All({ k }: { k: Kind }) {
   const list = lib.shelves(k), ref = usePlace<HTMLDivElement>(k), movie = k === 'MOVIE'
   return <div class="page" ref={ref}>
     <Head title={movie ? 'Movies' : 'Shows'} say={`${count(lib.countOf(k), 'title')} across ${count(list.length, 'shelf', 'shelves')}`} />

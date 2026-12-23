@@ -61,6 +61,11 @@ class Prefs(private val store: Store, private val vault: Vault) {
     var seenPlayerHint by bool("seenPlayerHint", false)
     var seenRemote by bool("introRemote", false)
     var seenPick by bool("introPick", false)
+    private var missedText by text("missed", "")
+    /** Which of movies and shows didn't come at the last refresh, so they are asked for again soon. */
+    var missed: Set<Kind>
+        get() = Kind.entries.filterTo(LinkedHashSet()) { it.name in missedText.split(',') }
+        set(v) { missedText = v.joinToString(",") { it.name } }
     private var packsText by text("packs", "")
     /** The ready-made lists that are switched on, in the order they were. */
     var packs: List<String>

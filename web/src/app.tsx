@@ -24,7 +24,7 @@ const glyph: Record<Tab, IconName> = { SEARCH: 'search', HOME: 'home', LIVE: 'li
 
 /** The menu: down the left on a wide window, along the bottom on a phone. */
 function Rail() {
-  const tabs = (Object.keys(ui.TABS) as Tab[]).filter(t => (t !== 'MOVIES' || lib.countOf('MOVIE') > 0) && (t !== 'SHOWS' || lib.countOf('SHOW') > 0))
+  const tabs = (Object.keys(ui.TABS) as Tab[]).filter(t => t === ui.tab.value || (t !== 'MOVIES' || lib.arrival('MOVIE') !== 'none') && (t !== 'SHOWS' || lib.arrival('SHOW') !== 'none'))
   return <nav class="rail" aria-label="Menu">{ui.pages.value.length > 0 && <button type="button" class="back" onClick={() => ui.back()}><Icon name="back" size={22} /><span>Back</span></button>}
     <div>{tabs.map(t => <button type="button" key={t} class={`${t === ui.tab.value ? 'here ' : ''}to-${t.toLowerCase()}`} aria-current={t === ui.tab.value ? 'page' : undefined} onClick={() => ui.go(t)}><Icon name={glyph[t]} size={23} /><span>{ui.TABS[t]}</span></button>)}</div></nav>
 }

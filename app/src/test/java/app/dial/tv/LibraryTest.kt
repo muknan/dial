@@ -223,6 +223,17 @@ class LibraryTest {
         assertEquals(16, lib.api!!.show(7000).episodes.size)
     }
 
+    @Test fun `movies that don't come are said to be missing and asked for again, an empty answer keeps the last ones`() = runBlocking {
+        suspend fun wait(a: app.dial.tv.data.Arrival) = withTimeout(20_000) { while (lib.arrival(Kind.MOVIE) != a || lib.sync != null) delay(20) }
+        provider.movieList = "fail"; ready()
+        assertEquals(app.dial.tv.data.Arrival.MISSED, lib.arrival(Kind.MOVIE)); assertEquals(app.dial.tv.data.Arrival.HERE, lib.arrival(Kind.SHOW))
+        val live = provider.asked.count { it == "get_live_streams" }
+        provider.movieList = ""; lib.getMissed(); wait(app.dial.tv.data.Arrival.HERE)
+        assertTrue(lib.prefs.missed.isEmpty()); assertEquals("only what was missing is asked for", live, provider.asked.count { it == "get_live_streams" })
+        val n = lib.db.count(Kind.MOVIE); provider.movieList = "empty"; lib.refresh()
+        assertEquals(n, lib.db.count(Kind.MOVIE)); assertEquals(app.dial.tv.data.Arrival.HERE, lib.arrival(Kind.MOVIE)); assertTrue("and asked for again", Kind.MOVIE in lib.prefs.missed)
+    }
+
     @Test fun `titles are found without accents, and other countries' films come last`() = runBlocking {
         ready()
         assertEquals("the letters on screen have no accents", listOf("Unité 9"), lib.db.findTitles(Kind.MOVIE, "unite 9").map { it.name })
