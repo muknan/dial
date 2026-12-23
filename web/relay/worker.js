@@ -23,7 +23,7 @@ export default {
     if (!env.KEY || env.KEY.length < 16) return refuse(500, 'Set a KEY of at least 16 characters first.')
     if (!key || !await same(key, env.KEY)) return refuse(403, 'Wrong key.')
     if (!/^https?$/.test(scheme ?? '') || !host) return refuse(400, 'No address.')
-    const headers = { 'user-agent': 'Dial/1.3 (relay)' }; const range = request.headers.get('range'); if (range) headers.range = range
+    const headers = { 'user-agent': 'Dial (relay)' }; const range = request.headers.get('range'); if (range) headers.range = range
     let answer; try { answer = await fetch(`${scheme}://${host}/${rest.join('/')}${here.search}`, { method: request.method, headers, redirect: 'follow' }) } catch { return new Response("The provider didn't answer.", { status: 502, headers: open }) }
     const out = new Headers(open); for (const k of KEEP) { const v = answer.headers.get(k); if (v) out.set(k, v) }
     const type = answer.headers.get('content-type') ?? ''

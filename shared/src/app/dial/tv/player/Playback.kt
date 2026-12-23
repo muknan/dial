@@ -94,6 +94,9 @@ class Playback(private val library: Library, val engine: Engine, private val sco
     private var reopened = 0
     private var started = false
     private var resumeAt = 0L
+    /** When another stream was last closed. Providers go on counting it for a few seconds, and refuse the next one meanwhile. */
+    private var hungUp = 0L
+    private var waits = 0
     private var opening: Job? = null
     private var watchdog: Job? = null
     private var ticker: Job? = null
@@ -145,6 +148,8 @@ class Playback(private val library: Library, val engine: Engine, private val sco
 
     private fun begin(i: Item, settle: Long, startAt: Long, find: () -> List<Candidate>) {
         opening?.cancel(); watchdog?.cancel(); ticker?.cancel()
+        if (item != null && (started || status == Status.OPENING)) hungUp = library.clock()
+        started = false; waits = 0
         item = i; problem = null; status = Status.OPENING; paused = false
         width = 0; height = 0; position = startAt; duration = 0; resumeAt = startAt
         if (speed != 1f) { speed = 1f; engine.speed(1f) }
@@ -199,7 +204,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
     // ---- What the player reports ----
 
     override fun firstFrame() {
-        started = true; watchdog?.cancel(); status = Status.PLAYING; problem = null
+        started = true; waits = 0; watchdog?.cancel(); status = Status.PLAYING; problem = null
         if (height > 0) learned()
         if (item is Item.CatchUp) library.replayed(currentStream, true)
         ticker?.cancel()
@@ -247,13 +252,18 @@ class Playback(private val library: Library, val engine: Engine, private val sco
         if (!isLive) resumeAt = maxOf(resumeAt, position - before)
         // It was playing a moment ago: reconnect to the same stream before giving up on it.
         if (started && !why.decoder) return hiccup()
-        if (isLive) library.streamFailed(queue[at].stream)
+        val refused = why.code == 401 || why.code == 403 || why.code == 429 || why.code in 456..458
+        // Turned away just after closing another stream: the provider may still be counting that one. Ask again before blaming this one.
+        if (waits < 5 && (refused || why.code == 503 || why.code == 509) && library.clock() - hungUp < 12_000) {
+            waits++; opening?.cancel(); opening = scope.launch { delay(500L + 400L * waits); connect() }
+            return
+        }
+        if (isLive && !refused) library.streamFailed(queue[at].stream)
         (item as? Item.CatchUp)?.let { i ->
             // The first part played, so the recording has simply not got any further yet.
             if (why.missing && i.before > 0 && i.until < i.programme.stop && at + 1 >= queue.size) return caughtUp(i.channel)
             if (why.missing && i.before == 0L) library.replayed(queue[at].stream, false)
         }
-        val refused = why.code == 403 || why.code == 429 || why.code in 456..458
         if (at + 1 < queue.size) {
             at++; reopened = 0
             notice = if (isLive) "That stream wasn't working, so this is the next best one." else "That copy wasn't working. Trying another."
@@ -271,7 +281,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
 
     private fun hiccup() {
         if (reopened >= 2) { started = false; reopened = 0; return failed(Failure()) }
-        reopened++
+        reopened++; hungUp = library.clock()
         status = Status.WAITING
         // Servers can't jump inside a recording: ask for one that starts at the minute it broke off.
         (item as? Item.CatchUp)?.let { i ->
@@ -321,6 +331,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
 
     fun stop() {
         saveNow()
+        if (item != null && (started || status == Status.OPENING)) hungUp = library.clock()
         opening?.cancel(); watchdog?.cancel(); ticker?.cancel()
         engine.stop(); item = null; queue = emptyList(); status = Status.IDLE; problem = null; paused = false; currentStream = 0
     }

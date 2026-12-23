@@ -278,6 +278,23 @@ class LibraryTest {
         p.stop(); t.cancel()
     }
 
+    @Test fun `a refusal just after another channel is asked again, and never blamed on the stream`() {
+        runBlocking { ready() }
+        val t = TestScope(StandardTestDispatcher()); val engine = FakeEngine(); val p = Playback(lib, engine, t)
+        val cbc = named("CBC Halifax"); val best = lib.ranked(cbc)[0].streamId
+        p.live(named("CNN")); t.runCurrent(); engine.works(); t.runCurrent()
+        // The plan allows one stream, and the provider still counts CNN for a moment.
+        p.live(cbc); t.runCurrent()
+        repeat(2) { engine.events!!.failed(Failure(403)); t.advanceTimeBy(3_000); t.runCurrent() }
+        assertTrue("the same stream again", engine.opened.takeLast(3).all { it.endsWith("/$best.ts") }); assertNull(p.notice)
+        engine.works(); t.runCurrent(); assertEquals(Status.PLAYING, p.status)
+        // Refused with nothing closed lately: someone else is watching. No waiting, and no stream is to blame.
+        p.stop(); clock += 60_000; p.live(cbc); t.runCurrent(); val n = engine.opened.size
+        while (p.status != Status.FAILED) { engine.events!!.failed(Failure(403)); t.runCurrent() }
+        assertEquals(n + lib.ranked(cbc).size - 1, engine.opened.size)
+        assertTrue(lib.byKey[cbc.key]!!.sources.all { it.failedAt == 0L }); p.stop(); t.cancel()
+    }
+
     @Test fun `offline never blames the stream`() {
         runBlocking { ready() }
         val t = TestScope(StandardTestDispatcher()); val engine = FakeEngine(); val p = Playback(lib, engine, t) { false }

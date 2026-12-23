@@ -44,6 +44,51 @@ const walks = {
     await rail(page, 'Home').click(); p.state.dead.add(first); p.state.asked.length = 0; await rail(page, 'Live TV').click(); await row.click(); await moving(page); const last = parseInt(p.state.asked.filter(a => a.startsWith('/live')).pop().split('/').pop()); assert.notEqual(last, first)
     for (let i = first - 1; i < first + 60; i++) p.state.dead.add(i); await page.locator('.chan', { hasText: 'Global Halifax' }).click(); await page.locator('.corner .say').getByText(/./).waitFor(); await until('it says why', async () => /[a-z]{3}.*\./i.test(await page.locator('.corner .say').innerText().catch(() => '')) && !/Opening/.test(await page.locator('.corner .say').innerText().catch(() => 'Opening')), 25_000)
   },
+  async 'a bad stream is left out the next time'({ page, p }) {
+    const ids = () => p.state.asked.filter(a => a.startsWith('/live')).map(a => parseInt(a.split('/').pop())), toast = page.locator('.toast.in', { hasText: "wasn't working" })
+    await rail(page, 'Live TV').click(); const row = page.locator('.chan', { hasText: 'CBC Halifax' }), other = page.locator('.chan', { hasText: 'CTV Atlantic' }); p.state.dead.add(1002); p.state.asked.length = 0; await row.click(); await moving(page); assert.equal(ids()[0], 1002); await toast.waitFor(); await toast.waitFor({ state: 'detached' })
+    await other.click(); await moving(page); p.state.asked.length = 0; await row.click(); await moving(page); assert.ok(!ids().includes(1002), 'the bad stream was tried again'); assert.equal(await toast.count(), 0)
+  },
+  async 'one stream at a time, and the last one still counts for a moment'({ page, p }) {
+    await rail(page, 'Live TV').click(); p.state.limit = 1; p.state.linger = 1500; let said = 0; await page.exposeFunction('__said', () => { said++ })
+    await page.evaluate(() => { new MutationObserver(() => { if (/wasn't working/.test(document.querySelector('.toast')?.textContent ?? '')) window.__said() }).observe(document.body, { subtree: true, childList: true, characterData: true }) })
+    for (const n of ['CBC Halifax', 'CTV Atlantic', 'Global Halifax', 'CBC Halifax']) { p.state.asked.length = 0; await page.locator('.chan', { hasText: n }).click(); await moving(page); const ids = new Set(p.state.asked.filter(a => a.startsWith('/live')).map(a => parseInt(a.split('/').pop()))); assert.equal(ids.size, 1, `${n} left its best stream: ${[...ids]}`) }
+    assert.ok(p.state.refused > 0, 'the provider never refused, so this proved nothing'); assert.equal(said, 0, 'a good stream was called broken')
+  },
+  async 'a format the browser lacks, then video the browser may not have'({ page, p }) {
+    await rail(page, 'Live TV').click(); const row = page.locator('.chan', { hasText: 'CBC Halifax' }), ids = () => p.state.asked.filter(a => a.startsWith('/live')).map(a => parseInt(a.split('/').pop()))
+    p.state.odd.add(1002); p.state.asked.length = 0; await row.click(); await moving(page); assert.equal(ids()[0], 1002); assert.notEqual(ids().pop(), 1002)
+    assert.equal(await page.locator('.toast.in', { hasText: "wasn't working" }).count(), 0, 'nothing is wrong with that stream'); await row.click(); await page.locator('.watch').waitFor(); await page.mouse.move(500, 300); await page.mouse.move(520, 320); await page.getByRole('button', { name: 'Stream info' }).click(); await page.getByText('Left out').waitFor(); await page.getByText(/can't play its format/).waitFor()
+    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); p.state.shut = true; await page.locator('.chan', { hasText: 'Global Halifax' }).click(); await page.locator('.corner .say', { hasText: 'this browser blocks the video' }).waitFor()
+  },
+  async 'ready-made lists, hiding a channel and following a team'({ page }) {
+    const panel = page.locator('.panel'); await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Pick your channels/ }).click(); await page.getByRole('button', { name: /^Sports \(CA\)/ }).click(); await page.getByRole('button', { name: /^Done, 1 list/ }).click()
+    await rail(page, 'Home').click(); await page.getByRole('heading', { name: 'Sports (CA)' }).waitFor(); await rail(page, 'Live TV').click(); await page.locator('.groups').getByRole('button', { name: 'Sports (CA)' }).click()
+    const row = page.locator('.chan', { hasText: 'TSN 2' }); await row.click({ button: 'right' }); await panel.getByRole('button', { name: 'Hide this channel' }).click(); await panel.getByText('TSN 2 is hidden').waitFor(); await panel.getByRole('button', { name: 'Done' }).click(); await row.waitFor({ state: 'detached' })
+    await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Hidden channels/ }).click(); await panel.getByRole('button', { name: /^TSN 2/ }).click(); await rail(page, 'Live TV').click(); await row.waitFor()
+    await rail(page, 'Search').click(); await page.getByRole('searchbox').fill('senators'); await page.getByRole('button', { name: /^Follow/ }).click(); await rail(page, 'Home').click(); await page.getByRole('heading', { name: 'Senators', exact: true }).waitFor()
+  },
+  async 'a show goes on to its next episode, and a programme starts over'({ page, p }) {
+    await rail(page, 'Shows').click(); await page.locator('.poster', { hasText: 'Lobster Season' }).first().click(); await page.locator('.episode').first().click(); await moving(page); const wake = async () => { await page.mouse.move(500, 300); await page.mouse.move(520, 330) }
+    await wake(); await page.getByRole('button', { name: 'Next episode' }).click(); await moving(page); assert.match(p.state.asked.filter(a => a.startsWith('/series')).pop(), /9102/)
+    await page.locator('video').evaluate(v => { v.currentTime = v.duration - 1 }); await until('the third by itself', async () => /9103/.test(p.state.asked.filter(a => a.startsWith('/series')).pop())); await moving(page)
+    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); await page.locator('.watch').waitFor({ state: 'detached' })
+    await rail(page, 'Live TV').click(); await page.locator('.chan', { hasText: 'CBC Halifax' }).click({ button: 'right' }); await page.locator('.panel').getByRole('button', { name: /^Start over/ }).click(); await moving(page); assert.match(p.state.asked.filter(a => a.startsWith('/timeshift')).pop(), /^\/timeshift\/\d+\/\d{4}-\d\d-\d\d:\d\d-\d\d\/\d+\.ts$/)
+    await wake(); await page.getByRole('button', { name: 'Back to live' }).click(); await moving(page); assert.match(p.state.asked.pop(), /^\/live/)
+  },
+  async 'choosing a stream is remembered'({ page, p, url }) {
+    const live = () => p.state.asked.filter(a => a.startsWith('/live')); await rail(page, 'Live TV').click(); const row = page.locator('.chan', { hasText: 'CBC Halifax' }); await row.click(); await moving(page); await row.click({ button: 'right' })
+    await page.locator('.panel').getByRole('button', { name: /^Choose a stream/ }).click(); const list = page.locator('.panel .choice, .panel .choices button'); const n = await list.count(); assert.ok(n >= 3, `${n} choices`); p.state.asked.length = 0; await list.last().click(); await moving(page); const mine = live()[0]
+    await page.goto('about:blank'); await page.goto(url); await rail(page, 'Live TV').click(); p.state.asked.length = 0; await page.locator('.chan', { hasText: 'CBC Halifax' }).click(); await moving(page); assert.equal(parseInt(live()[0].split('/').pop()), parseInt(mine.split('/').pop()), 'the choice is remembered')
+  },
+  async 'every setting opens, says something and closes'({ page }) {
+    await rail(page, 'Settings').click(); const rows = page.locator('.settings .list > button'), first = await rows.count(); assert.ok(first >= 15, `${first} settings`); const seen = []
+    for (let i = 0; i < first; i++) {
+      if (!await page.locator('.settings').count()) { await rail(page, 'Settings').click(); await rows.first().waitFor() } if (i >= await rows.count()) break; const name = (await rows.nth(i).innerText()).split('\n')[0]; if (/^(Countries|Pick your|Mouse|How to)/.test(name)) continue; await rows.nth(i).click(); await page.waitForTimeout(250)
+      const open = await page.locator('.panel').count(); if (open) { assert.ok((await page.locator('.panel').innerText()).length > 12, name); assert.deepEqual(await sideways(page), [], name); await page.keyboard.press('Escape'); await page.locator('.panel').waitFor({ state: 'detached' }) } seen.push(name + (open ? '' : '*'))
+    }
+    if (process.env.SAY) console.log(seen.join(' | ')); assert.ok(seen.length >= 14, `only ${seen.length} were opened`)
+  },
   async 'arrow keys alone'({ page }) {
     await page.keyboard.press('ArrowDown'); assert.match(await page.evaluate(() => document.activeElement.textContent), /Watch/); await page.keyboard.press('Enter'); await moving(page)
     await page.waitForTimeout(400); await page.keyboard.press('ArrowLeft'); await page.locator('.drawer').waitFor(); await page.keyboard.press('Escape'); await page.locator('.drawer').waitFor({ state: 'detached' }); assert.equal(await page.locator('.watch').count(), 1)
@@ -51,7 +96,7 @@ const walks = {
     await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); await page.keyboard.press('/'); await page.keyboard.type('tsn'); await page.locator('.now', { hasText: 'TSN 1' }).first().waitFor(); await page.keyboard.press('ArrowDown'); assert.ok(await page.evaluate(() => document.activeElement.tagName === 'BUTTON'))
   },
   'the guide': async ({ page }) => {
-    await rail(page, 'Guide').click(); await page.locator('.cell').first().waitFor(); await page.getByRole('button', { name: 'Tomorrow evening' }).click(); await page.waitForTimeout(900); const c = await page.locator('.cell:not(.none)').evaluateAll(all => { const e = all.find(x => { const r = x.getBoundingClientRect(); return r.left > 400 && r.right < innerWidth }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+    await rail(page, 'Guide').click(); await page.locator('.cell').first().waitFor(); const cut = () => page.locator('.cell > span').evaluateAll(all => { const names = document.querySelector('.who').getBoundingClientRect().right; return all.filter(e => { const r = e.getBoundingClientRect(), c = e.parentElement.getBoundingClientRect(); return c.right > names + 40 && c.left < innerWidth && e.textContent && r.left < names - 1 }).map(e => e.textContent) }); assert.deepEqual(await cut(), []); await page.locator('.grid').evaluate(e => { e.scrollLeft += 150 }); await page.waitForTimeout(300); assert.deepEqual(await cut(), [], 'names lose their first letters'); await page.getByRole('button', { name: 'Tomorrow evening' }).click(); await page.waitForTimeout(900); const c = await page.locator('.cell:not(.none)').evaluateAll(all => { const e = all.find(x => { const r = x.getBoundingClientRect(); return r.left > 400 && r.right < innerWidth }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
     await page.mouse.click(...c); await page.getByRole('button', { name: 'Remind me' }).click(); await page.locator('.cell .icon').first().waitFor()
   },
 }
@@ -64,9 +109,20 @@ const alone = {
       const set = async a => { await page.getByRole('button', { name: /relay$/ }).click(); await page.getByLabel('Relay address').fill(a); await page.getByRole('button', { name: 'Save' }).click(); await page.getByRole('button', { name: 'Sign in' }).click() }
       await set(`${way}/not-the-right-key-0`); await page.getByText("Your relay didn't accept its key").waitFor(); await set(`${way}/${KEY}`); await page.getByRole('button', { name: 'Start watching' }).click(); await page.getByRole('button', { name: 'Skip for now' }).click()
       await rail(page, 'Live TV').click(); await page.locator('.chan').first().click(); await moving(page)
-      const list = await (await fetch(`${way}/${KEY}/${at.replace('://', '/')}/live/mary/secret/1001.m3u8`)).text(); assert.match(list, new RegExp(`^${way}/${KEY}/http/localhost:\\d+/live/`, 'm'), 'addresses in a playlist go through the relay')
+      const list = await (await fetch(`${way}/${KEY}/${at.replace('://', '/')}/live/mary/secret/1001.m3u8`)).text(); assert.match(list, new RegExp(`^${way}/${KEY}/http/localhost:\\d+/hls/`, 'm'), 'addresses in a playlist go through the relay')
       assert.deepEqual(errors.filter(e => !/CORS|Access-Control/.test(e)), [])
     } finally { await page.context().close(); r.closeAllConnections(); r.close(); p.stop() }
+  },
+  async 'laptop · a wrong password, a sleeping server, then in'(b, s) {
+    const p = provider({ clips }), at = await p.start(), { page } = await visit(b, 'laptop', s.url), go = async (a, w) => { await page.getByLabel('Server address').fill(a); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill(w); await page.getByRole('button', { name: 'Sign in' }).click() }
+    try {
+      await go(at, 'nope'); await page.getByText("That username or password isn't right.").waitFor(); assert.equal(await page.getByLabel('Password').inputValue(), 'nope', 'what was typed stays'); await page.getByLabel('Password').fill('nop'); assert.equal((await page.locator('.wrong').innerText()).trim(), '', 'the message goes once it is being put right')
+      await go('http://localhost:9', 'secret'); await page.getByText("Couldn't reach that server.").waitFor(); await go('not an address', 'secret'); await until('it says so', async () => (await page.locator('.wrong').innerText()).trim().length > 10); await go(at, 'secret'); await page.getByRole('button', { name: 'Start watching' }).waitFor()
+    } finally { await page.context().close(); p.stop() }
+  },
+  async 'laptop · a provider that only sends HLS'(b, s) {
+    const p = provider({ clips }); p.state.formats = ['m3u8']; const at = await p.start(), { page, errors } = await visit(b, 'laptop', s.url)
+    try { await signIn(page, at); await rail(page, 'Live TV').click(); await page.locator('.chan', { hasText: 'CBC Halifax' }).click(); await moving(page); assert.match(p.state.asked.find(a => a.startsWith('/live')), /m3u8$/); await page.locator('.chan', { hasText: 'CTV Atlantic' }).click(); await moving(page); assert.deepEqual(errors, []) } finally { await page.context().close(); p.stop() }
   },
   async 'laptop · opens without internet'(b) {
     const p = provider({ clips }), at = await p.start(), s = await site(), { page } = await visit(b, 'laptop', s.url + '?sw')
@@ -93,7 +149,7 @@ const run = async (name, f) => { const t = Date.now(); try { await f(); results.
 const jobs = [...Object.entries(walks).map(([n, f]) => [`laptop · ${n}`, async () => {
   const p = provider({ clips }), at = await p.start(), { page, errors, ctx } = await visit(edge, 'laptop', s.url), hosts = new Set(); page.setDefaultTimeout(12_000)
   ctx.on('request', r => { if (/^http/.test(r.url())) hosts.add(new URL(r.url()).host) })
-  try { await signIn(page, at); await f({ page, p, url: s.url }); assert.deepEqual(errors, []); assert.deepEqual([...hosts].filter(h => ![new URL(s.url).host, new URL(at).host, 'raw.githubusercontent.com', 'api.tvmaze.com'].includes(h)), [], 'no other site is asked') } finally { await ctx.close(); p.stop() }
+  try { await signIn(page, at); await f({ page, p, url: s.url }); assert.deepEqual(errors.filter(e => !(p.state.shut && /CORS/.test(e))), []); assert.deepEqual([...hosts].filter(h => ![new URL(s.url).host, new URL(at).host, 'raw.githubusercontent.com', 'api.tvmaze.com'].includes(h)), [], 'no other site is asked') } finally { await ctx.close(); p.stop() }
 }]), ...Object.entries(alone).map(([n, f]) => [n, () => f(n.startsWith('iphone') ? safari : edge, s)])].filter(([n]) => n.includes(only))
 // Three at a time: more, and the pictures start to stutter.
 await Promise.all([0, 1, 2].map(async () => { for (let j; (j = jobs.shift());) await run(...j) }))

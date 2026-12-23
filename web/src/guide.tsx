@@ -22,7 +22,7 @@ function Row({ c, from, until, seen, px, list, point }: { c: Channel; from: numb
   if (t < end) gap(t, end)
   const open = (p: Programme) => p.title ? ui.programme(c, p, list) : now >= p.start && now < p.stop ? ui.watch(c, list) : ui.say("There's no guide information for that time.")
   return <><button type="button" class="who" data-key={c.key} {...press(() => ui.watch(c, list), () => ui.channelMenu(c))}><Logo c={c} /><b class="two">{c.name}</b></button>
-    {cells.map(p => { const a = Math.max(p.start, from), b = Math.min(p.stop, until), live = now >= p.start && now < p.stop, w = x(b) - x(a) - 4; return <button type="button" key={p.start} class={`cell${live ? ' live' : ''}${p.title ? '' : ' none'}`} style={{ left: `calc(var(--names) + ${x(a)}px)`, width: `${Math.max(3, w)}px` }}
+    {cells.map(p => { const a = Math.max(p.start, from), b = Math.min(p.stop, until), live = now >= p.start && now < p.stop, w = x(b) - x(a) - 4; return <button type="button" key={p.start} class={`cell${live ? ' live' : ''}${p.title ? '' : ' none'}`} style={{ left: `calc(var(--names) + ${x(a)}px)`, width: `${Math.max(3, w)}px`, '--end': `${x(b) - 4}px` }}
       aria-label={facts(c.name, p.title || 'No information', span(p.start, p.stop))} {...press(() => open(p), () => ui.channelMenu(c))} onPointerEnter={e => { if (e.pointerType === 'mouse') point(c, p) }} onFocus={() => point(c, p)}>
       {w >= 44 && <span>{p.title || 'No information'}</span>}{live && p.title && <Line at={through(a, b, now)} />}{lib.hasReminder(c, p) && <Icon name="bell" size={13} />}</button> })}</>
 }
@@ -33,7 +33,7 @@ export function Guide() {
   const list = useMemo(() => ui.channelsIn(ui.group.value), [ui.group.value, lib.visible.value, lib.favs.value, lib.packs.value])
   const start = now - now % HALF, back = list.some(c => lib.replayDays(c) > 0) ? (phone ? 6 : 24) * HOUR : 0, from = useMemo(() => start - back, [Math.floor(now / HOUR), back]), until = from + back + (phone ? 36 : 48) * HOUR
   const px = phone ? 118 : 180, names = phone ? 104 : 196, height = 57, seen = useSignal<[number, number]>([start, start + 6 * HOUR])
-  const see = () => { const e = box.current; if (!e) return; const a = from + e.scrollLeft / px * HALF, b = a + e.clientWidth / px * HALF, step = 2 * HOUR, r: [number, number] = [Math.max(from, Math.floor(a / step) * step - step), Math.ceil(b / step) * step + step]; if (r[0] !== seen.value[0] || r[1] !== seen.value[1]) seen.value = r; ui.places.set('guide-at', a) }
+  const see = () => { const e = box.current; if (!e) return; e.style.setProperty('--gone', `${e.scrollLeft}px`); const a = from + e.scrollLeft / px * HALF, b = a + e.clientWidth / px * HALF, step = 2 * HOUR, r: [number, number] = [Math.max(from, Math.floor(a / step) * step - step), Math.ceil(b / step) * step + step]; if (r[0] !== seen.value[0] || r[1] !== seen.value[1]) seen.value = r; ui.places.set('guide-at', a) }
   const jump = (t: number, smooth = true) => box.current?.scrollTo({ left: (t - from) / HALF * px, behavior: smooth ? 'smooth' : 'instant' })
   useLayoutEffect(() => { const at = ui.places.get('guide-at') ?? 0; jump(at > start && at < until ? at : start, false); see(); const o = new ResizeObserver(see); if (box.current) o.observe(box.current); return () => o.disconnect() }, [from, px, list.length > 0])
   useLayoutEffect(() => { const e = box.current; if (!e) return; const i = list.findIndex(c => c.key === ui.channelIn.value[ui.group.value]); e.scrollTop = Math.max(0, (i - 2) * height); pointed.c = undefined; n.value++ }, [ui.group.value])

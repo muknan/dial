@@ -18,7 +18,8 @@ export type Status = 'idle' | 'opening' | 'playing' | 'waiting' | 'failed'
 export const FITS = { contain: 'Fit', cover: 'Zoom to fill', fill: 'Stretch' }
 export type Fit = keyof typeof FITS
 interface Try { id: number; url: string; hls: boolean }
-interface Failure { code?: number; decoder?: boolean; missing?: boolean }
+/** [blocked]: the browser itself kept the video from us, or nothing answered; it doesn't say which. */
+interface Failure { code?: number; decoder?: boolean; missing?: boolean; blocked?: boolean }
 const MINUTE = 60_000
 
 export const video = document.createElement('video')
@@ -51,6 +52,10 @@ const canTs = !nativeHls && !!media?.isTypeSupported?.('video/mp4; codecs="avc1.
 let queue: Try[] = []; let at = 0; let reopened = 0; let started = false; let resumeAt = 0
 let opening = 0; let watchdog = 0; let ticker = 0; let run = 0
 let hls: Hls | null = null; let ts: Mpegts.Player | null = null
+/** What went wrong with each try of this opening, by its place in the queue. */
+let trouble = new Map<number, Failure>()
+/** When the last connection was closed. Providers go on counting it for a few seconds, and refuse the next one meanwhile. */
+let hungUp = 0; let never = false; let waits = 0; const COUNTED = 12_000
 
 export const channel = (): Channel | null => { const i = item.value; return i && 'channel' in i ? i.channel : null }
 export const isLive = () => item.value?.kind === 'live'
@@ -97,17 +102,21 @@ function begin(i: Item, settle: number, startAt: number, find: () => Try[]) {
   item.value = i; problem.value = ''; status.value = 'opening'; paused.value = false; size.value = { w: 0, h: 0 }; position.value = startAt; duration.value = 0; resumeAt = startAt
   if (speed.value !== 1) playAt(1)
   close(); title(i)
-  const go = () => { queue = find(); at = 0; reopened = 0; queue.length ? connect() : fail("This isn't available to play.") }
+  const go = () => { queue = find(); at = 0; reopened = 0; waits = 0; trouble = new Map(); queue.length ? connect() : fail("This isn't available to play.") }
   // Straight away when it can be: Safari only plays sound for what a tap itself starts.
   if (settle) opening = window.setTimeout(go, settle); else go()
 }
 
 function close() {
-  run++; started = false
+  if ((started || ts || hls) && !never) hungUp = Date.now()
+  run++; started = false; never = false
   try { hls?.destroy() } catch { /* already gone */ } try { ts?.destroy() } catch { /* already gone */ }
   hls = null; ts = null
   if (video.src || video.srcObject) { video.pause(); video.removeAttribute('src'); video.srcObject = null; video.load() }
 }
+
+/** Once the player has finished saying what went wrong: it can't be taken down in the middle of that. */
+const after = (me: number, why: Failure) => { setTimeout(() => { if (me === run) failed(why) }, 0) }
 
 async function connect() {
   close(); const me = run; const t = queue[at]; const live = isLive()
@@ -117,14 +126,14 @@ async function connect() {
     if (t.hls && !nativeHls) {
       const { default: H } = await import('hls.js'); if (me !== run) return
       hls = new H({ startPosition: resumeAt ? resumeAt / 1000 : -1, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, enableWorker: false })
-      hls.on(H.Events.ERROR, (_, d) => { if (d.fatal && me === run) failed({ code: d.response?.code, missing: d.response?.code === 404, decoder: d.type === 'mediaError' }) })
+      hls.on(H.Events.ERROR, (_, d) => { if (d.fatal && me === run) after(me, { code: d.response?.code, missing: d.response?.code === 404, decoder: d.type === 'mediaError' || /codec/i.test(d.details), blocked: d.type === 'networkError' && !d.response?.code && !/timeout/i.test(d.details) }) })
       for (const e of [H.Events.AUDIO_TRACKS_UPDATED, H.Events.SUBTITLE_TRACKS_UPDATED, H.Events.MANIFEST_PARSED]) hls.on(e as any, () => { trackVersion.value++ })
       hls.loadSource(t.url); hls.attachMedia(video)
     } else if (isTs && canTs) {
       const { default: M } = await import('mpegts.js') as unknown as { default: typeof Mpegts }; if (me !== run) return
       M.LoggingControl.enableAll = false
       ts = M.createPlayer({ type: 'mpegts', isLive: live, url: t.url }, { enableWorker: false, lazyLoad: false, autoCleanupSourceBuffer: true, stashInitialSize: 128 * 1024, referrerPolicy: 'no-referrer' } as any)
-      ts.on(M.Events.ERROR, (type: string, detail: string, info: any) => { if (me !== run) return; const code = info?.code > 99 ? info.code : 0; failed({ code, missing: code === 404, decoder: type === 'MediaError' && !/Msg/i.test(detail) }) })
+      ts.on(M.Events.ERROR, (type: string, detail: string, info: any) => { if (me !== run) return; const code = info?.code > 99 ? info.code : 0; after(me, { code, missing: code === 404, decoder: type === 'MediaError', blocked: type === 'NetworkError' && !code && !/timeout/i.test(detail) }) })
       ts.on(M.Events.LOADING_COMPLETE, () => { if (me === run && live) setTimeout(() => { if (me === run) hiccup() }, 1500) })
       ts.attachMediaElement(video); ts.load()
     } else { video.src = t.url; if (resumeAt) video.addEventListener('loadedmetadata', () => { if (me === run) video.currentTime = resumeAt / 1000 }, { once: true }) }
@@ -138,13 +147,13 @@ function play() {
 /** Nothing on screen after [limit] means this stream is dead, even if the server never says so. */
 function watch(limit: number) { clearTimeout(watchdog); watchdog = window.setTimeout(() => failed({}), limit) }
 
-export function tryAgain() { if (!queue.length) return; at = 0; reopened = 0; problem.value = ''; clearTimeout(opening); connect() }
+export function tryAgain() { if (!queue.length) return; at = 0; reopened = 0; waits = 0; trouble = new Map(); problem.value = ''; clearTimeout(opening); connect() }
 
 const copiesOf = () => new Set(queue.map(t => t.id)).size
 /** "Not working?": moves to the next stream, or opens the only one again, and says which. */
 export function notWorking() {
   if (!queue.length) return
-  clearTimeout(opening); clearTimeout(watchdog); problem.value = ''; reopened = 0
+  clearTimeout(opening); clearTimeout(watchdog); problem.value = ''; reopened = 0; waits = 0
   if (!isLive()) resumeAt = Math.max(resumeAt, position.value - before())
   const what = isLive() ? 'stream' : 'copy'; const all = copiesOf()
   if (all === 1 && queue.length === 1) notice.value = `There's only one ${what} of this, so it's being opened again.`
@@ -163,7 +172,8 @@ export function useStream(id: number | null) { const c = channel(); if (!c) retu
 
 function firstFrame() {
   if (started || !item.value || status.value === 'idle') return
-  started = true; clearTimeout(watchdog); status.value = 'playing'; problem.value = ''; measure()
+  started = true; waits = 0; clearTimeout(watchdog); status.value = 'playing'; problem.value = ''; measure()
+  if (isLive() && at < copiesOf()) remember()
   if (item.value.kind === 'replay') lib.replayed(current.value, true)
   if (queue[at] && canTs && !prefs.hlsOnly.value && item.value.kind !== 'movie' && item.value.kind !== 'show') { const f = queue[at].hls ? 'hls' : 'ts'; if (at > 0 && f !== prefs.form.value) prefs.form.value = f }
   if (prefs.captions.value) for (const t of tracks(true).slice(0, 1)) choose(true, t.id)
@@ -197,27 +207,36 @@ video.addEventListener('ended', () => {
 video.addEventListener('error', () => { if (item.value && !ts && !hls && video.error && video.getAttribute('src')) failed({ decoder: video.error.code === 3, missing: video.error.code === 4 }) })
 video.textTracks?.addEventListener?.('addtrack', () => { trackVersion.value++ })
 
+/** Streams that were really broken go to the back for a while. A refusal or a blocked one says nothing about the stream. */
+function remember() { for (const [n, why] of trouble) if (queue[n] && !refused(why) && !why.blocked) lib.streamFailed(queue[n].id) }
+const refused = (why: Failure) => why.code === 401 || why.code === 403 || why.code === 429 || !!why.code && why.code >= 456 && why.code <= 458
+
 function failed(why: Failure): void {
   clearTimeout(watchdog); const i = item.value; if (!i || !queue.length || status.value === 'failed') return
   if (!navigator.onLine) return fail("You're not connected to the internet.")
   if (i.kind !== 'live') resumeAt = Math.max(resumeAt, position.value - before())
   // It was playing a moment ago: reconnect to the same stream before giving up on it.
   if (started && !why.decoder) return hiccup()
+  // Turned away just after closing another stream: the provider may still be counting that one. Ask again before blaming this one.
+  never = true; const mute = why.blocked || why.missing && !why.code
+  if (waits < 5 && Date.now() - hungUp < COUNTED && (refused(why) || why.code === 503 || why.code === 509 || mute && waits < 2)) { waits++; clearTimeout(opening); opening = window.setTimeout(connect, 500 + 400 * waits); watch(15_000); return }
   const all = copiesOf(); const more = at + 1 < queue.length
-  if (i.kind === 'live' && (at + 1 >= all || !more)) lib.streamFailed(queue[at].id)
+  trouble.set(at, why)
   if (i.kind === 'replay') {
     // The first part played, so the recording has simply not got any further yet.
     if (why.missing && i.from > i.programme.start && i.until < i.programme.stop && !more) return caughtUp(i.channel)
     if (why.missing && i.from === i.programme.start) lib.replayed(queue[at].id, false)
   }
   if (more) {
-    at++; reopened = 0
-    if (at < all) notice.value = i.kind === 'live' ? "That stream wasn't working, so this is the next best one." : "That copy wasn't working. Trying another."
+    at++; reopened = 0; const its = !why.decoder && !why.blocked && !refused(why)
+    if (at < all && (its || i.kind !== 'live')) notice.value = i.kind === 'live' ? "That stream wasn't working, so this is the next best one." : "That copy wasn't working. Trying another."
     return void connect()
   }
-  const refused = why.code === 403 || why.code === 429 || !!why.code && why.code >= 456 && why.code <= 458; const n = prefs.connections.value
-  fail(refused && n > 0 && n < 3 ? `Your provider refused this stream. Your plan allows ${n === 1 ? 'one stream' : `${n} streams`} at a time, so check nothing else is playing.`
-    : why.decoder ? "This browser can't play the format of this stream."
+  if (i.kind === 'live') remember()
+  const n = prefs.connections.value, every = (f: (w: Failure) => unknown) => trouble.size > 0 && [...trouble.values()].every(f)
+  fail(refused(why) && n > 0 && n < 3 ? `Your provider refused this stream. Your plan allows ${n === 1 ? 'one stream' : `${n} streams`} at a time, so check nothing else is playing.`
+    : why.decoder || every(w => w.decoder || w.blocked) && [...trouble.values()].some(w => w.decoder) ? `This browser can't play the format of this ${i.kind === 'live' ? 'channel' : 'video'}. The Windows and TV apps can.`
+    : every(w => w.blocked) && i.kind !== 'movie' && i.kind !== 'show' ? `Your provider's lists work here, but this browser blocks the video. The Windows and TV apps can play it${lib.relay.value ? '' : ', or set up a relay in Settings'}.`
     : i.kind === 'live' ? all > 1 ? `None of this channel's ${all} streams are working right now.` : "This channel isn't working right now."
     : i.kind === 'replay' ? why.missing ? 'Your provider has no recording of this programme.' : "This programme can't be replayed right now."
     : /mkv|avi|wmv|flv/i.test(i.kind === 'movie' ? i.copies.find(c => c.id === current.value)?.ext ?? '' : i.episodes[i.index].ext) ? "This browser can't play the kind of file your provider has for this. The Windows and TV apps can."
@@ -291,11 +310,13 @@ export function choose(text: boolean, id: string | null) {
   else if (hls) hls.audioTrack = Number(id); else [...((video as any).audioTracks ?? [])].forEach((t: any, n) => { t.enabled = String(n) === id })
   trackVersion.value++
 }
+/** Why the streams before this one were passed over, for Stream info. */
+const leftOut = () => [...trouble].filter(([n]) => n !== at).map(([n, w]) => `${n + 1}: ${w.decoder ? "can't play its format" : w.code ? `answered ${w.code}` : w.blocked ? 'blocked by the browser' : 'no picture in time'}`).join(', ')
 export function stats(): [string, string][] {
   const q = video.getVideoPlaybackQuality?.(); const info: any = ts?.mediaInfo ?? {}; const level = hls && hls.levels[hls.currentLevel]; const b = video.buffered
   const kbps = (ts?.statisticsInfo as any)?.speed; const rate = level ? level.bitrate / 1e6 : kbps ? kbps * 8 / 1000 : 0; const ahead = b.length ? b.end(b.length - 1) - video.currentTime : 0
   return ([['Picture', video.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : ''], ['Video', info.videoCodec ?? level?.videoCodec ?? ''], ['Sound', info.audioCodec ?? level?.audioCodec ?? ''], ['Speed', rate ? `${rate.toFixed(1)} Mbit/s` : ''],
-    ['Ready ahead', `${Math.max(0, ahead).toFixed(1)} seconds`], ['Missed pictures', q ? `${q.droppedVideoFrames} of ${q.totalVideoFrames}` : ''], ['Sent as', queue[at] ? hls || nativeHls && queue[at].hls ? 'HLS' : ts ? 'One long stream' : 'A file' : '']] as [string, string][]).filter(r => r[1])
+    ['Ready ahead', `${Math.max(0, ahead).toFixed(1)} seconds`], ['Missed pictures', q ? `${q.droppedVideoFrames} of ${q.totalVideoFrames}` : ''], ['Left out', leftOut()], ['Sent as', queue[at] ? hls || nativeHls && queue[at].hls ? 'HLS' : ts ? 'One long stream' : 'A file' : '']] as [string, string][]).filter(r => r[1])
 }
 
 /** Movie copies: the viewer's language first, then the best picture their setting allows. */
