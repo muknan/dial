@@ -52,7 +52,7 @@ object Logos {
         for (t in listOf(name, name.replace(brackets, " "), name.replace(brackets, " ").replace(sides, " ")).distinct()) {
             val k = Names.fold(t)
             if (k.length < 2 && k !in other) continue
-            ((other["$place:$k"] ?: other[k])?.let { anywhere(place, it) } ?: anywhere(place, k) ?: at(place, k + "channel") ?: at(place, k + "network") ?: at(place, k + "tv") ?: at(place, "the$k")
+            ((other["$place:$k"] ?: other[k])?.let { anywhere(place, it) } ?: anywhere(place, k) ?: at(place, k + "channel") ?: at(place, k + "network") ?: at(place, k + "tv") ?: at(place, "the$k") ?: (if (k.startsWith("the")) anywhere(place, k.drop(3)) ?: at(place, k.drop(3) + "channel") else null)
                 ?: if (k.endsWith("tv")) at(place, k.dropLast(2)) else if (k.endsWith("network") || k.endsWith("channel")) at(place, k.dropLast(7)) else null)?.let { return it }
         }
         return ""

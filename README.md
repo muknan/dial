@@ -23,7 +23,7 @@ The station order and ready-made lists are built around Atlantic Canada. They li
 | :- | :- | :- |
 | Android TV | everything your provider sends | any provider |
 | Windows | everything your provider sends | any provider |
-| Web | what the browser can: most channels, and films in MP4 | providers that use `https` and allow web pages, or any named address through [your own relay](web/relay/README.md) |
+| Web | what the browser can: most channels and films, including .mkv and Dolby sound | providers that use `https` and allow web pages, or any named address through [your own relay](web/relay/README.md) |
 
 Favourites and history stay on each device. They don't sync yet.
 

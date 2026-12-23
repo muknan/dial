@@ -46,7 +46,7 @@ private const val HOUR = 3600_000L
 private const val WEEK = 168 * HOUR
 private const val BATCH = 2000
 /** Goes up when an update reads the lists in a new way, so they're fetched again at once instead of half a day later. */
-private const val LISTS = 10
+private const val LISTS = 11
 
 /** Everything the screens show. Lives as long as the app; reads are Compose state, writes go to the database too. */
 class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, private val scope: CoroutineScope, picturesFrom: String = "", val clock: () -> Long = System::currentTimeMillis) {
@@ -252,7 +252,10 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
         // An empty answer is a provider hiccup, not "you have no channels": keep what we had.
         if (merged.isEmpty() && channels.isNotEmpty()) throw ProviderError("Your provider sent an empty channel list, so the last one was kept.")
         if (places.isNotEmpty()) prefs.placeCounts = places
-        val fresh = io { timed("Saving ${merged.size} channels") { db.replaceChannels(merged) }; timed("Opening the channels") { db.channels() } }
+        val fresh = io { timed("Saving ${merged.size} channels") { db.replaceChannels(merged) }.also { moved ->
+            if (moved.isNotEmpty() && prefs.packsOut.isNotEmpty()) prefs.packsOut = prefs.packsOut.mapTo(HashSet()) { k -> moved[k.substringAfter('/')]?.let { k.substringBefore('/') + "/" + it } ?: k }
+        }; timed("Opening the channels") { db.channels() } }
+        hidden = io { db.hidden() }; pinned = io { db.pinned() }; reminders = io { db.reminders(clock()) }
         favs = io { db.favs(Kind.LIVE) }
         recents = io { db.recents() }
         showChannels(fresh)

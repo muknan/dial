@@ -12,15 +12,15 @@ object Packs {
     private val ca = listOf("CA"); private val us = listOf("US", "CA"); private val fr = listOf(Places.QUEBEC, "CA"); private val uk = listOf("UK")
 
     private val recipes = listOf(
-        Recipe("ca.local", "Local TV", ca, "Citytv Toronto~Citytv|CHCH|Yes TV|APTN"),
+        Recipe("ca.local", "Local TV", ca, "Citytv Toronto~Citytv|CHCH|YES TV|APTN"),
         Recipe("ca.sports", "Sports (CA)", ca, "TSN 1|TSN 2|TSN 3|TSN 4|TSN 5|Sportsnet East|Sportsnet Ontario|Sportsnet 1|Sportsnet 360|Sportsnet West|Sportsnet Pacific|Sportsnet World|NFL Network|NBA TV|MLB Network|Golf Channel|OneSoccer|beIN Sports|Fight Network"),
         Recipe("ca.movies", "Movies (CA)", ca, "Crave 1|Crave 2|Crave 3|Crave 4|HBO 1|HBO 2|Starz 1|Starz 2|Hollywood Suite 70s|Hollywood Suite 80s|Hollywood Suite 90s|Hollywood Suite 00s|Super Channel Fuse|Super Channel Heart & Home|Super Channel Vault|AMC|TCM|MovieTime|Silver Screen Classics"),
         Recipe("ca.shows", "TV shows (CA)", ca, "Showcase|W Network|CTV Drama|CTV Comedy|CTV Sci-Fi|USA Network|Bravo|FX|FXX|A&E|E!|Slice|Paramount Network|Lifetime|OWN|DTOUR|DejaView|Adult Swim|Much"),
         Recipe("ca.kids", "Kids (CA)", ca, "Treehouse|YTV|Disney Channel|Disney Jr|Disney XD|Cartoon Network|Nickelodeon|Teletoon~Tele Toon East|WildBrainTV|Boomerang~Boomerang Network"),
-        Recipe("ca.news", "News (CA)", ca, "CBC News Network|CTV News|Global News National~Global News|CP24|The Weather Network|BNN Bloomberg|CNN|BBC World News~BBC News|Fox News|MS NOW~MSNBC|CNBC|CPAC"),
+        Recipe("ca.news", "News (CA)", ca, "CBC News Network|CTV News|Global News National~Global News|CP24|The Weather Network|BNN Bloomberg|CNN|BBC World News~BBC News|Fox News|MS NOW|CNBC|CPAC"),
         Recipe("ca.home", "Home and food (CA)", ca, "HGTV|Food Network|Flavour Network|Home Network|TLC|Cooking Channel|DIY|Cottage Life|Makeful|Gusto"),
         Recipe("ca.docs", "Documentaries (CA)", ca, "Discovery|History|National Geographic|Nat Geo Wild|Animal Planet|History 2|Smithsonian|Love Nature|BBC Earth|Documentary|Discovery Science|Crime + Investigation|Investigation Discovery~Discovery Id"),
-        Recipe("ca.french", "French (CA)", fr, "ICI Télé~ICI Radio Canada Moncton|TVA~TVA Montreal|Noovo~Noovo Montreal (CFJP-TV)|Télé-Québec|RDS|RDS 2|TVA Sports|TVA Sports 2|ICI RDI|LCN|Super Écran 1|Canal D|Canal Vie|Z Télé|Unis TV|TFO|Télétoon|Yoopa"),
+        Recipe("ca.french", "French (CA)", fr, "ICI Télé Moncton~ICI Télé~ICI Télé Montreal|TVA~TVA Montreal|Noovo~Noovo Montreal|Télé-Québec|RDS|RDS 2|TVA Sports|TVA Sports 2|ICI RDI|LCN|Super Écran 1|Canal D|Canal Vie|Z Télé|Unis TV|TFO|Télétoon|Yoopa"),
         // Boston's stations are the American ones Atlantic Canada has always had on cable.
         Recipe("us.networks", "Big networks (US)", us, "ABC 5 Boston~WCVB ABC Boston~ABC Boston~ABC|CBS Boston~CBS 4 Boston~CBS|NBC 10 Boston Ma~NBC Boston~NBC|Fox 25 Boston~Fox Boston~Fox|PBS Boston~PBS|CW 56 Boston~CW|TNT|TBS|USA Network|Comedy Central|Syfy"),
         Recipe("us.sports", "Sports (US)", us, "ESPN|ESPN 2|Fox Sports 1|Fox Sports 2|NFL Network|NFL RedZone|NHL Network|NBA TV|MLB Network|NESN|CBS Sports|NBC Sports Boston|Golf Channel|Tennis~Tennis Channel|ESPNU|ESPN News|Big Ten Network|SEC Network|ACC Network"),

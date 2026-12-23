@@ -7,6 +7,7 @@ import app.dial.tv.player.Status
 import app.dial.tv.ui.Page
 import app.dial.tv.ui.Pointing
 import app.dial.tv.ui.Tab
+import org.jetbrains.skia.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +59,17 @@ class DeskTest {
         println("STATS ${s.ui { s.app.engine.stats() }}")
         s.click("Back"); s.pause(700); assertTrue(s.ui { s.play.item == null }); s.click("Back"); s.pause(900); s.shot("movies-back")
         assertEquals("the shelf is where it was", card.y, s.find("Snow on Main Street").y, 3f)
+    }
+
+    @Test fun `a picture on screen is never drawn over`() = Stage().use { s ->
+        s.click("Movies"); s.pause(900); s.click(s.find("Snow on Main Street")); s.pause(700); s.click("Play")
+        s.until("the movie", 15_000) { s.play.status == Status.PLAYING && s.app.engine.frame != null }; s.pause(400)
+        // The screen is slow to come back for the next picture. The one it holds has to stay whole meanwhile.
+        val (before, after) = s.ui {
+            val held = s.app.engine.frame!!; fun bytes() = Bitmap.makeFromImage(held).use { it.readPixels()!! }
+            bytes().also { Thread.sleep(400) } to bytes()
+        }
+        assertTrue("the held picture changed", before.contentEquals(after))
     }
 
     @Test fun `the guide by mouse`() = Stage().use { s ->

@@ -150,8 +150,8 @@ fun Shelves(kind: Kind) {
                         val at = list?.indexOfFirst { it.key == spots[s.id] }?.let { if (it < 0 && spots[s.id] == "more") list.size else it }?.coerceAtLeast(0) ?: 0
                         Column {
                             Txt(s.name, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 11.dp), Type.heading)
-                            if (list == null) Box(Modifier.height(246.dp)) else Pivoted(0f, lead) {
-                                SideRow(Modifier.fillMaxWidth().height(246.dp).focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            if (list == null) Box(Modifier.height(262.dp)) else Pivoted(0f, lead) {
+                                SideRow(Modifier.fillMaxWidth().height(262.dp).focusProperties { onEnter = { runCatching { entry.requestFocus() } } }.focusGroup(), rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(start = 20.dp, end = edgeX), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                     itemsIndexed(list, { _, t -> t.key }) { i, t -> Poster(t, if (i == at) (if (s.id == shelfAt) focus else entry) else null, { focused = t; shelfAt = s.id; spots[s.id] = t.key; ui.spot[page] = "${s.id}\n${t.key}" }) }
                                     if (s.count > list.size) item("more") {
                                         Pressable({ ui.open(Page.Wall(kind, s)) }, Modifier.size(132.dp, 198.dp), rest = Ink.sheet, focus = if (at == list.size) (if (s.id == shelfAt) focus else entry) else null, grow = 1.05f, onFocus = { if (it) { shelfAt = s.id; spots[s.id] = "more"; ui.spot[page] = "${s.id}\nmore" } }) {

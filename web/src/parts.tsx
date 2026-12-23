@@ -110,7 +110,7 @@ export const Shelf = ({ id, title, children }: { id: string; title: string; chil
 
 export function Status() {
   const s = lib.sync.value
-  return <div class="status">{s ? <Busy say={s} /> : lib.readingGuide.value ? <Busy say="Getting the guide…" /> : lib.problem.value ? <span class="faint small">Couldn't refresh. Showing the last lists.</span> : null}<time>{clock(lib.now.value)}</time></div>
+  return <div class="status">{s ? <Busy say={s} /> : lib.readingGuide.value ? <Busy say="Getting the guide…" /> : lib.shut.value ? <button type="button" class="fixit small" onClick={ui.letIn}>This browser is blocking your provider. <b>How to fix it</b></button> : lib.problem.value ? <span class="faint small">Couldn't refresh. Showing the last lists.</span> : null}<time>{clock(lib.now.value)}</time></div>
 }
 /** The top of a page. On a phone it also carries Back, Search and Settings. */
 export function Head({ title, say, children, class: k = '' }: { title: string; say?: string; children?: ComponentChildren; class?: string }) {
@@ -172,7 +172,7 @@ export function NowCard({ c, p, lead = true, from = '', open }: { c: Channel; p?
 
 export const Poster = ({ t }: { t: Title }) => <PictureCard url={t.poster} name={t.name} under={facts(t.year > 0 && String(t.year), t.h >= 2160 && '4K')} open={() => ui.open({ is: 'details', title: t })} more={() => ui.titleMenu(t)} />
 export const PictureCard = ({ url, name, under, at = 0, open, more }: { url: string; name: string; under?: string; at?: number; open: () => void; more?: () => void }) =>
-  <button type="button" class="poster" aria-label={facts(name, under)} {...press(open, more)}><span class="pic"><Art url={url} name={name} />{at > 0 && <Line at={at} />}</span><b>{name}</b><span class="soft">{under}</span></button>
+  <button type="button" class="poster" aria-label={facts(name, under)} {...press(open, more)}><span class="pic"><Art url={url} name={name} />{at > 0 && <Line at={at} />}</span><span class="caption"><b class="two">{name}</b><span class="soft">{under}</span></span></button>
 
 /** How wide the window is, for the few things CSS can't decide. */
 const wide = matchMedia('(min-width: 760px)'), three = matchMedia('(min-width: 1080px)'), tall = matchMedia('(max-width: 759px) and (orientation: portrait)')

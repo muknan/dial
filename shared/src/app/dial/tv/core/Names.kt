@@ -90,10 +90,18 @@ object Names {
         .map { (p, to) -> Triple(p.substringAfter("\\b").substringBefore(' ').substringBefore('{'), Regex(p, RegexOption.IGNORE_CASE), to) }
     private val enclosed = Regex("[\\u2460-\\u24FF\\uFFFD]")
 
+    private val decade = Regex("\\b((?:19|20)?\\d0)S\\b")
+    private val doctor = Regex("\\bDR\\.")
+    private val whit = Regex("whit showtime", RegexOption.IGNORE_CASE)
+    private val raisedCall = Regex("\\([KW][A-Z]*[\\u02B0-\\u02FF\\u1D2C-\\u1D6A]+[A-Z]*\\)")
+
     fun mend(raw: String): String {
         var s = raw
         if (!ascii(s)) { if ('â' in s || 'Ã' in s) for ((bad, good) in scrambled) s = s.replace(bad, good); s = s.replace(enclosed, "") }
         if ('`' in s) s = s.replace('`', '’')
+        if ("whit showtime" in s.lowercase()) s = s.replace(whit, "With Showtime")
+        if ("PlUSA" in s) s = s.replace("PlUSA", "Plus") // someone's search and replace, twice over
+        if ('(' in s) s = s.replace(raisedCall) { plain(it.value) } // "(KˢᴰK)" is KSDK
         for ((hint, p, to) in lost) if (s.contains("$hint ", true)) s = s.replace(p, to)
         return s
     }
@@ -203,18 +211,21 @@ object Names {
         if (s.startsWith("24/7 ")) s = s.substring(5)
         s = s.replace(twice, "$1 ")
         known[fold(s)]?.let { return it }
-        if (s.startsWith("MLB Teams", true)) s = s.replace(mlbTeam, "")
+        if (s.startsWith("MLB Teams", true)) s = s.replace(mlbTeam, "").replace(teamCode, "")
         if (s.startsWith("(")) league.find(s)?.let { m -> s = "${m.groupValues[2]} (${m.groupValues[1]})" }
         if (low.startsWith("the")) s = s.replace(leadingThe, "")
         if (low.endsWith("channel")) s = s.replace(endChannel, "")
         if (s.startsWith("sn", true)) s = s.replace(shortSportsnet, "Sportsnet ")
-        if ((place == "CA" || place == Places.QUEBEC) && !low.startsWith("bbc")) s = s.replace(endCanada, "")
+        if (place == "CA" || place == Places.QUEBEC) { s = s.replace(if (low.startsWith("bbc")) endCa else endCanada, ""); if (s.endsWith(')')) s = s.replace(canadianCall, ""); radioCanada.find(s)?.let { m -> s = "ICI Télé " + m.groupValues[1] }; if (low.endsWith(" news")) s = s.replace(globalNews) { m -> (if (s == s.uppercase(Locale.ROOT)) "GLOBAL NEWS " else "Global News ") + m.groupValues[1] } }
         if (place == "US") s = s.replace(endUs, "")
         if (place == "UK") s = s.replace(endUk, "")
         if (wordNumbers.keys.any { it in low }) s = s.replace(spelledNumber) {
             it.groupValues[1] + " " + wordNumbers[it.groupValues[2].lowercase()]
         }
         if (s.any { it.isDigit() }) s = s.replace(tightNumber, "$1 $2").replace(tnt, "TNT Sports $1").replace(oldCrave, "Crave $1")
+        if (s.endsWith(')')) s = s.replace(clubCode, "$1").replace(side, " $1")
+        if (s.endsWith(" W")) s = s.replace(westOnly, "$1 West")
+        if (low.startsWith("spectrum news") && ('-' in s || '(' in s)) s = s.replace(spectrum) { m -> "${m.groupValues[1]} ${m.groupValues[3]}" + if (m.groupValues[2].isEmpty()) "" else ", " + Stations.spelledOut(m.groupValues[2]) }
         if (low.startsWith("city")) s = s.replace(cityTv, "Citytv")
         if ("jr" in low || "junior" in low) s = s.replace(junior, "$1 Jr")
         s = tidy(s).ifEmpty { name }
@@ -224,6 +235,20 @@ object Names {
     /** "(AHL) Laval Rocket", "(OHL) Barrie Colts BAR": the team first, its league after it. */
     private val league = Regex("^\\(([A-Z]{2,5})\\) ([A-Za-z].*?)(?: [A-Z]{2,3})?$")
     private val mlbTeam = Regex("^MLB Teams ?: ?", RegexOption.IGNORE_CASE)
+    /** "MLB Chicago Cubs (CHC)": the club alone. */
+    private val clubCode = Regex("^MLB (?!N(?:etwork|ETWORK))([A-Z][A-Za-z. ]+) \\([A-Z]{2,3}\\)$")
+    private val teamCode = Regex(" \\([A-Z]{2,3}\\)$")
+    private val side = Regex(" ?\\((east|west)\\)$", RegexOption.IGNORE_CASE)
+    private val westOnly = Regex("^(BET|MTV|VH1|CMT|TNT|TBS) W$")
+    private val bein = Regex("^bein sports?(?= |$)", RegexOption.IGNORE_CASE)
+    private val spectrum = Regex("^(Spectrum News(?: 1)?)(?= )[ -]*(?:\\(([A-Za-z ]+)\\))?[ -]*(.+)$", RegexOption.IGNORE_CASE)
+    private val canadianCall = Regex(" ?\\(C[A-Z]{3}(?:-(?:TV|DT))?\\)$")
+    private val radioCanada = Regex("^(?:ICI )?Radio[- ]Canada(?: T[ée]l[ée])? (.+)$", RegexOption.IGNORE_CASE)
+    private val globalNews = Regex("^Global (.+) News$", RegexOption.IGNORE_CASE)
+    private val endCa = Regex(" ca$", RegexOption.IGNORE_CASE)
+    /** A cable company's own codes for its feeds ("ABCHV", "WPIXH(nb SJ)"). Nobody can read them, so they're left as they are and listed last. */
+    private val code = Regex("^(?:(?:ABC|CBS|NBC|FOX|PBS|WGN|WPIX|GLB|ICI|UNIS)H[A-Z]{0,2}|CW11H|CHT2|GLHCA|EXPLH|METMH|OMNPC|SCHRT|SJCBC|UVAGT|WEANH|TVARH)(?: ?\\(.*\\))?$", RegexOption.IGNORE_CASE)
+    fun isCode(name: String) = name.length < 16 && code.matches(name)
     private val tightNumber = Regex("\\b(TSN|RDS|CTV|ESPN|HBO|OMNI|PLUS)-?(\\d)(?=\\b)", RegexOption.IGNORE_CASE)
     private val tnt = Regex("^TNT Sport (\\d+)$", RegexOption.IGNORE_CASE)
     private val oldCrave = Regex("^TMN ?(\\d)E?(?: \\(.*\\))?$", RegexOption.IGNORE_CASE)
@@ -236,10 +261,12 @@ object Names {
         fun all(name: String, vararg others: String) { put(fold(name), name); for (o in others) put(fold(o), name) }
         all("CPAC", "Cable Public Affairs", "Cable Public Affairs Channel", "Cpac TV"); all("CPAC French", "Cable Public Affairs Channel French"); all("APTN", "Aboriginal Peoples Television Network"); all("CP24", "CP24 News Toronto", "CP 24")
         all("CTV News", "CTV News Network", "CTV News Channel"); all("CBC News Network", "CBC News", "CBC NN"); all("BNN Bloomberg", "BNN", "Business Bloomberg"); all("TCM", "Turner Classic Movies"); all("Treehouse", "Tree House", "Treehouse TV")
-        all("Teletoon", "Tele Toon"); all("Nickelodeon", "Nick"); all("MS NOW", "Msnow"); all("ESPNU", "ESPN U"); all("Fox Sports 1", "FS1", "FS 1", "Fox Sports 1 US"); all("Fox Sports 2", "FS2", "FS 2", "Fox Sports 2 US"); all("NFL RedZone", "NFL Red Zone", "RedZone"); all("Télétoon"); all("A&E", "A and E", "A & E"); all("American Heroes", "AHC")
-        all("Sportsnet 1", "Sportsnet One"); all("Golf Channel", "Golf", "Golf Network"); all("Investigation Discovery", "Discovery Id", "Id Investigation Discovery"); all("Crime + Investigation", "Crime Investigation", "Crime and Investigation"); all("Nat Geo Wild", "National Geographic Wild", "NatGeo Wild"); all("National Geographic", "Nat Geo", "NatGeo")
-        all("OneSoccer", "One Soccer"); all("DTOUR"); all("DejaView", "Deja View"); all("OUTtv", "Out TV"); all("ONE", "One: Get Fit"); all("Cooking Channel", "Cooking"); all("The Weather Network", "Weather Network", "Weather"); all("Disney Channel", "Disney"); all("Hallmark Channel", "Hallmark"); all("GameTV", "Game TV"); all("Action Channel"); all("Télé-Québec", "Tele Quebec"); all("Super Écran", "Super Ecran"); for (n in 1..4) all("Super Écran $n", "Super Ecran $n"); all("ICI Télé", "ICI Tele", "Radio Canada"); all("ION", "Ion Television"); all("truTV"); all("Yes TV"); all("YES Network"); all("CTV Sci-Fi", "CTV SciFi"); all("FloRacing"); all("E!"); all("The Cowboy Channel", "Cowboy"); all("Peachtree TV", "Peach Tree", "Peachtree"); all("Commonwealth Broadcasting Network", "CBN Commonwealth Broadcasting Network", "CBN Commonweath Broadcasting Network")
-        all("MTV"); all("T+E", "Travel + Escape", "Travel and Escape"); all("Makeful"); all("ICI RDI", "RDI"); all("Planète+"); all("KTLA Los Angeles", "KTLA", "KTLAH"); all("WPIX New York", "WPIX", "CW 11"); all("WGN Chicago", "WGN"); all("MeteoMedia", "Meteo Media")
+        all("Teletoon", "Tele Toon"); all("Nickelodeon", "Nick"); all("MS NOW", "Msnow", "MSNBC"); all("ESPNU", "ESPN U"); all("Fox Sports 1", "FS1", "FS 1", "Fox Sports 1 US"); all("Fox Sports 2", "FS2", "FS 2", "Fox Sports 2 US"); all("NFL RedZone", "NFL Red Zone", "RedZone", "NFL Red Zone (Only Available On Sunday)"); all("Télétoon"); all("A&E", "A and E", "A & E"); all("American Heroes", "AHC")
+        all("Sportsnet 1", "Sportsnet One"); all("Golf Channel", "Golf", "Golf Network"); all("Investigation Discovery", "Discovery Id", "Id Investigation Discovery", "Id"); all("Crime + Investigation", "Crime Investigation", "Crime and Investigation"); all("Nat Geo Wild", "National Geographic Wild", "NatGeo Wild"); all("National Geographic", "Nat Geo", "NatGeo")
+        all("OneSoccer", "One Soccer"); all("DTOUR"); all("DejaView", "Deja View"); all("OUTtv", "Out TV"); all("ONE", "One: Get Fit"); all("Cooking Channel", "Cooking"); all("The Weather Network", "Weather Network", "Weather"); all("Disney Channel", "Disney"); all("Hallmark Channel", "Hallmark"); all("GameTV", "Game TV"); all("Action Channel"); all("Télé-Québec", "Tele Quebec"); all("Super Écran", "Super Ecran"); for (n in 1..4) all("Super Écran $n", "Super Ecran $n"); all("ICI Télé", "ICI Tele", "Radio Canada"); all("ION", "Ion Television"); all("truTV"); all("YES TV"); all("YES Network"); all("CTV Sci-Fi", "CTV SciFi"); all("FloRacing"); all("E!", "E! Entertainment"); all("The Cowboy Channel", "Cowboy"); all("Peachtree TV", "Peach Tree", "Peachtree"); all("Commonwealth Broadcasting Network", "CBN Commonwealth Broadcasting Network", "CBN Commonweath Broadcasting Network")
+        all("MTV"); all("T+E", "Travel + Escape", "Travel and Escape"); all("Makeful"); all("ICI RDI", "RDI"); all("Planète+"); all("KTLA Los Angeles", "KTLA", "KTLAH"); all("WPIX New York", "WPIX", "CW 11", "CW Pix 11"); all("WGN Chicago", "WGN"); all("MeteoMedia", "Meteo Media")
+        all("Much", "Much Music", "MuchMusic"); all("Vision TV", "Vision"); all("Prise 2", "Prise2"); all("CMTV", "CM TV - TV Correio da Manh", "CM TV"); all("The TV NRI", "Thetvnri"); all("Ajj Di Awaz TV", "Ajjdiawaz TV"); all("MAVTV", "Mav TV"); all("KUSI San Diego", "San Diego, CA KUSI"); all("ET", "Entertainment Tonight")
+        for (n in 1..3) all("C-SPAN $n", "CSPAN $n"); all("C-SPAN", "CSPAN"); all("La Rosa de Guadalupe"); all("Untold Stories of the ER"); all("PokerGO"); all("NICK en Español"); all("Nick Jr. en Español"); all("INSP"); all("FYI"); all("LiveNOW from FOX", "Live Now By Fox"); all("Sundance TV", "Sundance"); all("AccuWeather", "Accu Weather")
     }
 
     fun channel(raw: String, categoryPlace: String? = null): Parsed {
@@ -247,12 +274,16 @@ object Names {
         val (tag, rest) = splitTag(mend(raw))
         val place = tag?.takeIf { it != Places.ANY } ?: categoryPlace ?: tag
         val (text, q) = strip(rest)
+        if (place == "CA" && isCode(text)) return Parsed(place, text.uppercase(Locale.ROOT), q, "$place:${fold(text)}")
         if (place == "US" || place == "CA" && '(' in text) Stations.read(text)?.takeIf { place == "US" || it.call.isNotEmpty() }?.let { return Parsed(place, it.name, q, "$place:${fold(it.name)}", station = it) }
         var name = canonical(text.ifEmpty { tidy(rest) }, place)
         // "TSN 4K" and "Sportsnet 4K" are their own event channels, not a better copy of one numbered feed.
         if (q.height >= 2160 && fold(name) in bareSports) name += " 4K"
-        val shown = if (known[fold(name)] == name) name else pretty(if (name.none { it.isUpperCase() }) name.uppercase(Locale.ROOT) else name)
-        return Parsed(place, shown, q, "${place ?: Places.ANY}:${fold(shown)}")
+        val shown = if (known[fold(name)] == name) name else pretty(if (name.none { it.isUpperCase() } || name.startsWith("bein", true)) name.uppercase(Locale.ROOT) else name).replace(bein, "beIN Sports").replace(decade, "$1s").replace(doctor, "Dr.")
+        val key = "${place ?: Places.ANY}:${fold(shown)}"
+        // "The Walking Dead" keeps its The; copies written without it are still the same channel.
+        val full = if (text.startsWith("the ", true) && !shown.startsWith("the ", true) && known[fold(shown)] == null && Lineup.rank(key) == Lineup.UNKNOWN) "The $shown" + (if (text.endsWith(" channel", true) && !shown.endsWith(" channel", true)) " Channel" else "") else shown
+        return Parsed(place, full, q, key)
     }
 
     // ---- Times inside names ----
@@ -376,13 +407,14 @@ object Names {
         "NHL", "NTV", "OHL", "OMNI", "OLN", "OWN", "PBS", "PGA", "PPV", "PTC", "QMJHL", "RDS", "RDI", "RTE", "SEC", "SNY", "TBS", "TCM", "TFO", "TLC", "TMZ", "TNA",
         "TNT", "TSN", "TVA", "TVO", "UEFA", "UFC", "USA", "UK", "US", "VH1", "WHL", "WNBA", "WWE", "WFN", "YES", "YTV", "ZDF", "AXN", "AHL", "NRL", "AFL", "F1", "WWII", "II", "III", "IV",
         "CPAC", "AXS", "ACC", "MGM", "DW", "NY", "AHC", "KTLA", "WPIX", "WGN", "TLN", "GSN", "CGTN", "HLN", "HPITV", "TMN", "WBZ", "NCAAB", "NCAAF", "NCAAM", "NCAAW", "UHL", "CBN", "PEI", "BC", "UEFA", "ATP", "WTA", "PTT", "WRC", "IMSA", "NASCAR", "FA", "EFL", "NPC", "DP", "JJ", "BTN+", "ABCD", "HT",
-        "CSPAN", "AEW", "TV", "DIY", "BBQ", "FBI", "CSI", "NCIS", "LA", "LOL", "UEFA", "ECB", "PDC",
+        "CSPAN", "NYPD", "XITE", "EWTN", "GMA", "ANC", "TVI", "KUSI", "TUDN", "AEW", "TV", "DIY", "BBQ", "FBI", "CSI", "NCIS", "LA", "LOL", "UEFA", "ECB", "PDC",
     )
     private val small = setOf("of", "the", "and", "in", "on", "at", "to", "for", "vs", "a", "an", "de", "la", "le", "du", "et")
     private val special = mapOf(
         "BEIN" to "beIN", "TV5" to "TV5", "TVONE" to "TV One", "CITYTV" to "Citytv", "PPV" to "PPV", "VS" to "vs", "AM" to "AM", "PM" to "PM", "MCTV" to "MCTV",
         "ORIGENAL" to "Originals", "ORIGENALS" to "Originals", "HBOX" to "HBO", "MOVIS" to "Movies", "HOCKY" to "Hockey", "FOOTBBALL" to "Football", "DRAME" to "Drama",
-        "CNNI" to "CNNI", "JR" to "Jr", "ST" to "St", "FT" to "Ft", "HPITV" to "HPItv", "FANDUAL" to "FanDuel", "DRAFTKINGS" to "DraftKings", "TRUTV" to "truTV", "HBOMAX" to "HBO Max", "MILB" to "MiLB", "REDZONE" to "RedZone", "NEWSNATION" to "NewsNation", "ACCUWEATHER" to "AccuWeather", "WEATHERNATION" to "WeatherNation", "ESPNEWS" to "ESPNews", "FANDUEL" to "FanDuel", "POKERGO" to "PokerGO", "TOONAVISION" to "Toon-A-Vision", "NASCAR" to "NASCAR", "QMJH" to "QMJHL", "ISTORY" to "History",
+        "CNNI" to "CNNI", "JR" to "Jr", "ST" to "St", "FT" to "Ft", "HPITV" to "HPItv", "FANDUAL" to "FanDuel", "DRAFTKINGS" to "DraftKings", "TRUTV" to "truTV", "HBOMAX" to "HBO Max", "MILB" to "MiLB", "REDZONE" to "RedZone", "NEWSNATION" to "NewsNation", "ACCUWEATHER" to "AccuWeather", "WEATHERNATION" to "WeatherNation", "ESPNEWS" to "ESPNews", "FANDUEL" to "FanDuel", "POKERGO" to "PokerGO", "TOONAVISION" to "Toon-A-Vision", "NASCAR" to "NASCAR", "QMJH" to "QMJHL", "ISTORY" to "History", "SOCAL" to "SoCal", "FILMRISE" to "FilmRise",
+        "FIMRISE" to "FilmRise", "BLOOBMERG" to "Bloomberg", "CINEMAATIC" to "Cinematic", "SJARK" to "Shark", "THRILLHER" to "Thriller", "ALVINN" to "Alvin", "WIGNS" to "Wings",
     )
 
     /** Reads any name as words: ornaments gone, shouting calmed, quality words dropped. */

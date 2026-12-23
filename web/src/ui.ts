@@ -6,7 +6,7 @@ import * as lib from './library'
 import * as net from './net'
 import * as play from './play'
 import { prefs, titlePlaces } from './prefs'
-import { clock, count, day, facts, runtime, span, timecode } from './words'
+import { RELAY, clock, count, day, facts, runtime, span, timecode } from './words'
 import type { Channel, Copy, Episode, Kind, Programme, Progress, Shelf, Source, Title } from './types'
 
 export const TABS = { SEARCH: 'Search', HOME: 'Home', LIVE: 'Live TV', GUIDE: 'Guide', MOVIES: 'Movies', SHOWS: 'Shows', SETTINGS: 'Settings' }
@@ -182,6 +182,14 @@ export function titleMenu(t: Title) {
     { label: fav ? 'Remove from My list' : 'Add to My list', icon: fav ? 'starOff' : 'star', act: () => { lib.toggleMine(t); say(fav ? 'Removed from My list.' : `${t.name} is in My list.`) } }] })
 }
 export const progressMenu = (p: Progress) => ask({ title: p.name, say: p.label || (p.kind === 'MOVIE' ? `Stopped at ${timecode(p.position)}` : ''), choices: [{ label: 'Carry on watching', icon: 'play', act: () => resume(p) }, { label: 'Remove from Continue watching', icon: 'hide', act: () => { lib.forget(p); say(`${p.name} was removed. It will start from the beginning next time.`) } }] })
+/** How to let Dial through, in the browsers that have a setting for it. */
+export const letIn = () => {
+  const chromium = 'chrome' in window && !matchMedia('(pointer: coarse)').matches
+  ask({ title: 'Let Dial reach your provider', say: `Your provider's address starts with http. Dial's own page is secure, so ${chromium ? 'this browser blocks the two from talking until you allow it' : "this browser doesn't let the two talk, and has no setting for it"}.\n\n` + (chromium
+    ? '1. Click the icon just left of the web address.\n2. Open Site settings.\n3. Beside Insecure content, choose Allow.\n4. Come back here and press Reload.\n\nYour sign-in and video then travel unencrypted, as they do in most IPTV apps.'
+    : 'Use Dial on Windows or Android TV, which have no such limit, or set up a relay.'), choices: [
+    ...chromium ? [{ label: 'Reload', icon: 'restart' as const, act: () => location.reload() }] : [], { label: 'Use a relay instead', icon: 'streams', stay: true, act: () => ask({ title: 'Relay', say: RELAY, choices: [], relay: true }) }] })
+}
 export const sleepMenu = () => ask({ title: 'Sleep timer', say: play.sleepAt.value ? `Stops at ${clock(play.sleepAt.value)}.` : 'Stops the picture and sound by itself.', choices: [0, 15, 30, 45, 60, 90, 120].map(m => ({ label: m ? runtime(m) : 'Off', chosen: !m && !play.sleepAt.value, act: () => { play.sleepIn(m); say(m ? `Stops at ${clock(play.sleepAt.value)}.` : 'Sleep timer is off.') } })) })
 
 play.mediaKeys(step)

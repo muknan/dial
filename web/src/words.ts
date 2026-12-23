@@ -32,3 +32,6 @@ export const byTouch = matchMedia('(pointer: coarse)').matches && !matchMedia('(
 export const press = byTouch ? 'Tap' : 'Click'
 export const hold = (what: string) => byTouch ? `hold ${what}` : `right-click ${what}`
 export const more = (what: string) => { const s = hold(what); return s[0].toUpperCase() + s.slice(1) }
+
+export const RELAY = "A small program in your own free Cloudflare account that passes your provider's lists and video to this browser. Only you have its address. Leave the box empty to stop using it."
+export const RELAY_HELP = 'https://github.com/muknan/dial/tree/main/web/relay'

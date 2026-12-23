@@ -9,8 +9,10 @@
     "test": "node test/walk.mjs"
   },
   "dependencies": {
+    "@mediabunny/ac3": "1.66.8",
     "@preact/signals": "2.12.0",
     "hls.js": "1.7.5",
+    "mediabunny": "1.66.8",
     "mpegts.js": "1.8.2",
     "preact": "11.3.0"
   },

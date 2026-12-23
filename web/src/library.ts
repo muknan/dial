@@ -10,7 +10,7 @@ import { HOUR, type Account, type Channel, type Kind, type Login, type Pack, typ
 import { whatsOn, type OnNow } from './onnow'
 
 /** Goes up when an update reads the lists in a new way, so they're fetched again at once instead of half a day later. */
-const LISTS = 1
+const LISTS = 2
 const WEEK = 168 * HOUR
 const LASTS = rules.eventLasts()
 
@@ -22,6 +22,9 @@ export const loaded = signal(false)
 export const sync = signal('')
 export const readingGuide = signal(false)
 export const problem = signal('')
+/** This browser won't let Dial talk to the provider at all, because its address starts with http. */
+export const shut = signal(false)
+export async function checkShut() { const l = login.value; return shut.value = !!l && await net.shutOut(l.server) }
 export const now = signal(Date.now())
 export const hidden = signal<string[]>([]); export const favs = signal<string[]>([]); export const recents = signal<string[]>([])
 export const follows = signal<string[]>([]); export const reminders = signal<Reminder[]>([]); export const progress = signal<Progress[]>([])
@@ -68,7 +71,7 @@ export async function load() {
   setInterval(tick, 15_000)
   addEventListener('online', tick); document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() })
 }
-export function useRelay(r: string) { relay.value = r; net.setRelay(r); ask.relay(r) }
+export function useRelay(r: string) { relay.value = r; if (r) shut.value = false; net.setRelay(r); ask.relay(r) }
 export function saveRelay(r: string) { useRelay(r); keep('relay', r || undefined) }
 
 let ticks = 0; let retryAt = 0; let liveReadAt = 0; let scheduleAt = 0
@@ -135,7 +138,8 @@ async function refreshAll(onLive: () => void) {
     sync.value = 'Getting movies…'; await refreshTitles(l, 'MOVIE')
     sync.value = 'Getting shows…'; await refreshTitles(l, 'SHOW')
     prefs.syncedAt.value = Date.now(); prefs.listVersion.value = LISTS
-  } catch (e) { problem.value = (e as ProviderError).say ?? 'Something went wrong. Try again.'; throw e } finally { sync.value = '' }
+    shut.value = false
+  } catch (e) { problem.value = (e as ProviderError).say ?? 'Something went wrong. Try again.'; shut.value = (e as ProviderError).why === 'http'; throw e } finally { sync.value = '' }
   refreshGuide()
 }
 async function refreshLive(l: Login) {
@@ -146,9 +150,13 @@ async function refreshLive(l: Login) {
   const old = byKey.value; const by = new Map<number, string>(); for (const c of r.channels) for (const s of c.sources) by.set(s.id, c.key); const here = new Set(r.channels.map(c => c.key))
   // A provider renaming a channel mustn't lose it as a favourite: follow the stream it was saved with.
   const follow = (list: string[]) => [...new Set(list.map(k => here.has(k) ? k : old.get(k)?.sources.map(s => by.get(s.id)).find(Boolean) ?? k))]
+  // The same for the rest that was said about a channel, but only to a name that is itself new: joining one that was already there must not hide that one too.
+  const moved = (k: string) => { if (here.has(k)) return k; const to = old.get(k)?.sources.map(s => by.get(s.id)).find(Boolean); return to && !old.has(to) ? to : k }
   const p = await ask.packs(r.channels, prefs.places.value)
-  batch(() => { favs.value = follow(favs.value); recents.value = follow(recents.value); channels.value = r.channels; packList.value = p })
-  keep('favs', favs.value); keep('recents', recents.value); keep('packs', p)
+  batch(() => { favs.value = follow(favs.value); recents.value = follow(recents.value); hidden.value = hidden.value.map(moved); pinned.value = Object.fromEntries(Object.entries(pinned.value).map(([k, s]) => [moved(k), s]))
+    reminders.value = reminders.value.map(r => ({ ...r, key: moved(r.key) })); prefs.packsOut.value = prefs.packsOut.value.map(k => { const [list, ...c] = k.split('/'); return `${list}/${moved(c.join('/'))}` })
+    channels.value = r.channels; packList.value = p })
+  keep('hidden', hidden.value); keep('pinned', pinned.value); keep('reminders', reminders.value); keep('favs', favs.value); keep('recents', recents.value); keep('packs', p)
   liveReadAt = Date.now(); lookAround()
 }
 /** Not every provider has movies or shows; that must not stop live TV from working. */

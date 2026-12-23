@@ -14,11 +14,11 @@ import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
-import org.jetbrains.skia.Pixmap
 import org.json.JSONArray
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -131,20 +131,21 @@ class MpvEngine(private val scope: CoroutineScope) : Engine {
         if (lib.mpv_render_context_create(to, h, params(1 to sw)) < 0) return Journal.w("mpv can't draw")
         val ctx = to.value; val update = Mpv.Update { wake.offer(Unit) }
         lib.mpv_render_context_set_update_callback(ctx, update, null)
-        val size = Memory(8); val stride = Memory(8); val format = words("rgb0"); var room: Memory? = null; var last = 0 to 0
+        val size = Memory(8); val stride = Memory(8); val format = words("rgb0"); var last = 0 to 0
         while (!closing) {
             wake.poll(500, TimeUnit.MILLISECONDS)
             val (w, t) = wanted
             val fresh = lib.mpv_render_context_update(ctx) and 1L != 0L
             if (w < 8 || t < 8 || !shown || (!fresh && !unseen && last == wanted)) continue
             // Rows on 64-byte steps are what mpv draws fastest.
-            val row = (w * 4 + 63) / 64 * 64; val need = row.toLong() * t + 64
-            val m = room?.takeIf { it.size() >= need } ?: Memory(need).also { room = it }
-            val at = m.align(64)
+            val row = (w * 4 + 63) / 64 * 64
+            // Every picture gets room of its own: the screen may still be showing the last one while this one is drawn.
+            val room = Bitmap(); if (!room.allocPixels(ImageInfo(w, t, ColorType.RGB_888X, ColorAlphaType.OPAQUE), row)) { room.close(); continue }
+            val at = Pointer(checkNotNull(room.peekPixels()).use { it.addr })
             size.setInt(0, w); size.setInt(4, t); stride.setLong(0, row.toLong())
-            if (lib.mpv_render_context_render(ctx, params(17 to size, 18 to format, 19 to stride, 20 to at)) < 0) continue
+            if (lib.mpv_render_context_render(ctx, params(17 to size, 18 to format, 19 to stride, 20 to at)) < 0) { room.close(); continue }
             last = w to t
-            val image = Pixmap.make(ImageInfo(w, t, ColorType.RGB_888X, ColorAlphaType.OPAQUE), Pointer.nativeValue(at), row).use { Image.makeFromPixmap(it) }
+            val image = room.use { Image.makeFromBitmap(it.setImmutable()) }
             val first = unseen; unseen = false; val about = url
             scope.launch {
                 if (this@MpvEngine.url != about) return@launch image.close() // drawn just before another one was asked for

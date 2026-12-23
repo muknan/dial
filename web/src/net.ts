@@ -34,14 +34,21 @@ const api = (l: Login, q: Record<string, string | number> = {}, page = 'player_a
   return u.toString()
 }
 
+/** Whether the browser itself keeps this page from an http address. It says no at once, before anything is sent. */
+export async function shutOut(url: string): Promise<boolean> {
+  if (relay || location.protocol !== 'https:' || !url.startsWith('http:') || !navigator.onLine) return false
+  const asked = performance.now()
+  try { await fetch(new URL(url).origin, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000) }); return false } catch { return performance.now() - asked < 100 }
+}
 /** A browser only says "failed". This finds out which kind of failed it was. */
 async function whyNot(url: string): Promise<ProviderError> {
   if (!navigator.onLine) return new ProviderError("You're not connected to the internet.")
   if (relay) return new ProviderError("Your relay didn't answer. Check its address in Settings, and your internet connection.", false, 'gone')
+  if (await shutOut(url)) return new ProviderError("Your provider's address starts with http, and browsers don't let a secure page like this one use it.", true, 'http')
   try {
     await fetch(new URL(url).origin, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000) })
     return new ProviderError("Your provider's server is there, but it doesn't let web pages use it.", true, 'closed')
-  } catch { return location.protocol === 'https:' && url.startsWith('http:') ? new ProviderError("Your provider's address starts with http, and browsers don't let a secure page like this one use it.", true, 'http') : new ProviderError("Couldn't reach that server. Check the address and your internet connection.", false, 'gone') }
+  } catch { return new ProviderError("Couldn't reach that server. Check the address and your internet connection.", false, 'gone') }
 }
 
 async function open(url: string, wait = 90_000): Promise<Response> {

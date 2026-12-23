@@ -9,7 +9,7 @@ plugins {
 // The mpv video engine (libmpv-2.dll) isn't in the repo: put its folder in local.properties as dial.mpv.
 val mpv: String? = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) } }.getProperty("dial.mpv")
 
-version = "1.3.1"
+version = "1.4.0"
 
 abstract class Beside : DefaultTask() {
     @get:org.gradle.api.tasks.InputFiles abstract val from: ConfigurableFileCollection

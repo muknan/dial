@@ -45,7 +45,19 @@ class Db(private val sql: Sql) : AutoCloseable by sql {
 
     // ---- Channels ----
 
-    fun replaceChannels(list: List<Channel>) = tx {
+    /** Saves the new list. What the viewer said about a channel follows it to its new name; the answer is which names became which. */
+    fun replaceChannels(list: List<Channel>): Map<String, String> {
+        val was = q("SELECT channel,stream FROM source").all { it.text(0) to it.int(1) }.groupBy({ it.first }, { it.second })
+        val at = HashMap<Int, String>(); for (x in list) for (y in x.sources) at[y.streamId] = x.key
+        val here = list.mapTo(HashSet()) { it.key }
+        // Only to a name that is itself new: joining a channel that was already there must not hide that one too.
+        val moved = was.filterKeys { it !in here }.mapNotNull { (k, streams) -> streams.firstNotNullOfOrNull { at[it] }?.takeIf { it !in was }?.let { k to it } }.toMap()
+        save(list)
+        tx { for ((from, to) in moved) { run("UPDATE OR IGNORE hidden SET key=? WHERE key=?", to, from); run("UPDATE OR IGNORE pinned SET key=? WHERE key=?", to, from); run("UPDATE OR IGNORE reminder SET channel=? WHERE channel=?", to, from) } }
+        return moved
+    }
+
+    private fun save(list: List<Channel>) = tx {
         run("DELETE FROM channel"); run("DELETE FROM source")
         val c = sql.prepare("INSERT OR REPLACE INTO channel VALUES(?,?,?,?,?,?,?,?,?,?)")
         val s = sql.prepare("INSERT OR REPLACE INTO source VALUES(?,?,?,?,?,?,?,?)")

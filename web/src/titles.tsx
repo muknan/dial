@@ -32,8 +32,8 @@ const sorts = new Map<string, lib.Sort>()
 /** Every title on a shelf, or all of them, sorted the way you want. */
 export function Wall({ k, shelf }: { k: Kind; shelf: Shelf | null }) {
   const id = `wall/${k}/${shelf?.id ?? ''}`, sort = useSignal<lib.Sort>(sorts.get(id) ?? 'NEWEST'), list = useMemo(() => lib.titlesOn(k, shelf?.id ?? null, sort.value), [sort.value, lib.countOf(k)])
-  const ref = usePlace<HTMLDivElement>(id), box = useRef<HTMLDivElement>(null), size = useSignal({ n: 3, h: 230 })
-  useLayoutEffect(() => { const e = box.current!; const see = () => { const w = e.clientWidth, gap = w < 700 ? 12 : 18, n = Math.max(2, Math.round((w + gap) / ((w < 700 ? 104 : 142) + gap))); size.value = { n, h: Math.round((w - gap * (n - 1)) / n * 1.5 + 62) } }; see(); const o = new ResizeObserver(see); o.observe(e); return () => o.disconnect() }, [])
+  const ref = usePlace<HTMLDivElement>(id), box = useRef<HTMLDivElement>(null), size = useSignal({ n: 3, h: 247 })
+  useLayoutEffect(() => { const e = box.current!; const see = () => { const w = e.clientWidth, gap = w < 700 ? 12 : 18, n = Math.max(2, Math.round((w + gap) / ((w < 700 ? 104 : 142) + gap))); size.value = { n, h: Math.round((w - gap * (n - 1)) / n * 1.5 + 79) } }; see(); const o = new ResizeObserver(see); o.observe(e); return () => o.disconnect() }, [])
   return <div class="page wallpage" ref={ref}>
     <Head title={shelf?.name ?? (k === 'MOVIE' ? 'All movies' : 'All shows')} say={count(list.length, 'title')} />
     <div class="bar"><Btn icon="move" label={lib.SORTS[sort.value]} act={() => ui.ask({ title: 'Sort by', choices: (Object.keys(lib.SORTS) as lib.Sort[]).map(s => ({ label: lib.SORTS[s], chosen: s === sort.value, act: () => { sort.value = s; sorts.set(id, s); ref.current?.scrollTo(0, 0) } })) })} /></div>

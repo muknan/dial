@@ -115,7 +115,7 @@ object Merge {
             val name = lead.name
             val low = name.lowercase()
             val here = region != null && lead.place in setOf("CA", Places.QUEBEC) && region.words.containsMatchIn(low)
-            out += Channel(key, name, lead.place, if (here && topic == Topic.ENTERTAINMENT) Topic.LOCAL else topic, logo, epg, copies.map { it.source }, inRegion = here)
+            out += Channel(key, name, lead.place, if (here && (topic == Topic.ENTERTAINMENT || topic == Topic.NEWS)) Topic.LOCAL else topic, logo, epg, copies.map { it.source }, inRegion = here)
         }
         games.values.forEach { out += it }
         // Logos last, once it's known which of the provider's pictures are stand-ins.
@@ -145,7 +145,7 @@ object Merge {
                 .thenBy { if (it.inRegion && it.topic == Topic.LOCAL) 0 else 1 }
                 .thenBy { Lineup.rank("${it.place}:${Names.fold(it.name)}") }
                 .thenBy { if (it.isEvent) (if (it.starts > 0) it.starts else Long.MAX_VALUE) else 0L }
-                .thenBy { if (it.name in series) 1 else 0 }
+                .thenBy { if (Lineup.last(it.name)) 2 else if (it.name in series) 1 else 0 }
                 .thenBy { c -> c.sources.minOf { num[it.streamId] ?: Int.MAX_VALUE } }
                 .thenBy { it.name }
         ).map { c -> if (c.isEvent) c else c.copy(number = ++n) } // events come and go all day; numbering them would shift everyone else's
@@ -158,7 +158,9 @@ object Merge {
         for (e in all) e.station!!.let { s -> if (s.call.isEmpty() && s.city.isNotEmpty()) callAt[s.spot]?.let { e.station = s.copy(call = it) } }
         for (g in all.groupBy { e -> e.place + e.station!!.let { if (it.call.isEmpty()) it.name else it.call } }.values) {
             fun best(f: (Station) -> String) = g.map { f(it.station!!) }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty()
-            val one = Station(best { it.network }, best { it.number }, best { it.city }, best { it.state }, best { it.call })
+            // The state has to be the one that town was written with: a market can span two ("Wichita Falls, TX" and "Lawton, OK").
+            val city = best { it.city }; val state = best { if (it.city == city) it.state else "" }.ifEmpty { if (g.all { it.station!!.city == city || it.station!!.city.isEmpty() }) best { it.state } else "" }
+            val one = Station(best { it.network }, best { it.number }, city, state, best { it.call })
             val key = "${g[0].place}:" + if (one.call.isEmpty()) Names.fold(one.name) else "station:${one.call.lowercase()}"
             for (e in g) { e.station = one; e.name = one.name; e.key = key }
         }

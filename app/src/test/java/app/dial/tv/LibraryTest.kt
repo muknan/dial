@@ -231,11 +231,13 @@ class LibraryTest {
     @Test fun `favourites survive a rename, an empty answer keeps the list`() = runBlocking {
         ready()
         lib.toggleFav(named("Showcase")); delay(300)
+        named("Showcase").let { lib.hide(it.key, true); lib.pin(it, it.sources.last().streamId) }; delay(300)
         val i = provider.channels.indexOfFirst { it.name == "CA| SHOWCASE HD" }
         provider.channels.forEachIndexed { n, c -> if (c.name.contains("SHOWCASE")) provider.channels[n] = FakeProvider.Ch(c.id, "CA| SHOWCASE DRAMA HD", c.cat, c.epg) }
         assertTrue(i >= 0)
         lib.refresh()
         assertEquals("Showcase Drama", lib.byKey[lib.favs.single()]?.name)
+        assertEquals("what was hidden stays hidden", lib.favs.toSet(), lib.hidden); assertNotNull("and keeps its chosen stream", lib.pinnedSource(lib.byKey[lib.favs.single()]!!))
         val before = lib.channels.size
         provider.emptyLive = true
         try { lib.refresh(); fail("an empty list replaced a good one") } catch (_: ProviderError) {}

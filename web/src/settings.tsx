@@ -5,7 +5,7 @@ import * as play from './play'
 import { prefs } from './prefs'
 import * as ui from './ui'
 import { placeName, qualityName, regions } from '../rules/rules.mjs'
-import { byTouch, clock, count, date, day, facts, more } from './words'
+import { RELAY, byTouch, clock, count, date, day, facts, more } from './words'
 
 declare const VERSION: string
 interface Setting { label: string; value?: string; about?: string; section?: string; act: () => void }
@@ -49,5 +49,3 @@ export function Settings() {
     <div class="list">{all.map(x => <>{x.section && <h3 key={x.section}>{x.section}</h3>}<button type="button" key={x.label} onClick={x.act}><span class="grow"><b>{x.label}</b>{x.about && <span class="soft">{x.about}</span>}</span>{x.value && <span class="value">{x.value}</span>}</button></>)}</div>
   </div>
 }
-export const RELAY = "A small program in your own free Cloudflare account that passes your provider's lists and video to this browser. Only you have its address. Leave the box empty to stop using it."
-export const RELAY_HELP = 'https://github.com/muknan/dial/tree/main/web/relay'

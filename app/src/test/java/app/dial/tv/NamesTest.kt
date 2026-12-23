@@ -39,7 +39,7 @@ class NamesTest {
 
     @Test fun `a ready-made list holds what the provider has, in order, and nothing hidden`() {
         fun c(name: String, place: String = "CA", topic: Topic = Topic.SPORTS, here: Boolean = false) = Channel("$place:${Names.fold(name)}", name, place, topic, "", "", emptyList(), inRegion = here)
-        val all = listOf(c("Sportsnet East"), c("TSN 2"), c("TSN 1"), c("ESPN", "US"), c("CBC Halifax", topic = Topic.LOCAL, here = true), c("CBC Vancouver", topic = Topic.LOCAL), c("CHCH", topic = Topic.LOCAL), c("APTN", topic = Topic.ENTERTAINMENT), c("CNN"), c("MSNBC"))
+        val all = listOf(c("Sportsnet East"), c("TSN 2"), c("TSN 1"), c("ESPN", "US"), c("CBC Halifax", topic = Topic.LOCAL, here = true), c("CBC Vancouver", topic = Topic.LOCAL), c("CHCH", topic = Topic.LOCAL), c("APTN", topic = Topic.ENTERTAINMENT), c("CNN"), c("MS NOW"))
         fun of(hidden: Set<String> = emptySet(), out: Set<String> = emptySet(), vararg places: String = arrayOf("CA", "US")) = Packs.of(places.toList(), all, hidden, out).associate { p -> p.name to p.channels.map { it.name } }
         assertEquals(mapOf("Local TV" to listOf("CBC Halifax", "CHCH", "APTN"), "Sports (CA)" to listOf("TSN 1", "TSN 2", "Sportsnet East")), of())
         assertEquals("too few left to be worth a list", null, of(hidden = setOf("CA:tsn1"))["Sports (CA)"])
@@ -78,6 +78,35 @@ class NamesTest {
         assertEquals("ESPN News", Names.channel("US| ESPN NEWS").name)
         for ((raw, want) in listOf("|CA| CPAC HD" to "CPAC", "US| A&E HD" to "A&E", "US| ESPN U HD (S)" to "ESPNU", "|US| NFL REDZONE HD" to "NFL RedZone", "|CA| CBC ST JOHN'S" to "CBC St. John's", "|CA| RDS2 HD" to "RDS 2", "|CA| Super  cran 1 HD" to "Super Écran 1",
             "US-P| Cartoon Rewind FHD" to "Cartoon Rewind", "CA (AHL) Laval Rocket" to "Laval Rocket (AHL)", "CA (OHL) Barrie Colts BAR" to "Barrie Colts (OHL)", "CA| THE WEATHER NETWORK" to "The Weather Network", "CA| T+E HD" to "T+E", "US| NBC 4 (KOB) Albuquerque New Mexico" to "NBC 4 Albuquerque, NM", "|CA| CITY TORONTO" to "Citytv Toronto", "|CA| DISNEY JUNIOR" to "Disney Jr", "|CA| NAT GEO WILD" to "Nat Geo Wild")) assertEquals(raw, want, Names.channel(raw, "CA").name)
+    }
+
+    @Test fun `every station reads as its network, its number and its town`() {
+        for ((raw, want) in listOf(
+            "|US| ABC -OK - Tulsa (KTUL)" to "ABC Tulsa, OK", "|US| NBC - TX - Midland (KWES)" to "NBC Midland, TX", "|US| FOX Lubbock TX (KJTV)" to "Fox Lubbock, TX",
+            "|US| NFL TEAMS: CBS Bills (WIVB) Buffalo NY" to "CBS Buffalo, NY", "|US| FOX NET [ODESSA TX]" to "Fox Odessa, TX", "|US| NBC 3 ᴴᴰ [ERIE. PA]" to "NBC 3 Erie, PA", "|US| CBS 9 [WASHINGTON DC]" to "CBS 9 Washington, DC",
+            "|US| NBC 5 (KˢᴰK) St. Louis ᴴᴰ" to "NBC 5 St. Louis", "|US| ABC (KOCO)" to "ABC Oklahoma City, OK", "TN-VA | Tri-Cities | FOX WEMT" to "Fox Tri-Cities, TN-VA", "NE | Omaha | PBS" to "PBS Omaha, NE", "ABC | Omaha | ABC KETV7" to "ABC Omaha",
+            "|US| CBS 13 (WSVF-CD2) Harrisonburg ᴴᴰ" to "CBS 13 Harrisonburg", "|US| CBS 2 WCBS (New York) ᴴᴰ US" to "CBS 2 New York", "|US| NBC 4 (WCMH) Columbᴴᴰ" to "NBC 4 Columbus", "USA PBS PlUSA (KOCE)" to "PBS Plus Orange County, CA",
+            "|US| FOX 8 (WVUE) New Orleans" to "Fox 8 New Orleans", "|US| CBS 5 ᴴᴰ [EAST]" to "CBS 5 East",
+        )) assertEquals(raw, want, Names.channel(raw, "US").name)
+    }
+
+    @Test fun `what follows a name keeps its own style`() {
+        for ((raw, shown) in listOf(
+            "|CA| GLOBAL LETHBRIDGE NEWS" to "Global News Lethbridge", "|CA| Global BC News HD" to "Global News BC", "|US| BEIN SPORTS CONNECT 4" to "beIN Sports Connect 4", "|US| beIN SPORTS XTRA" to "beIN Sports Xtra",
+            "|US| XITE 60S & 70S GROOVE" to "XITE 60s & 70s Groove", "|US| THE INCREDIBLE DR. POL" to "The Incredible Dr. Pol", "|US| THE BOB ROSS CHANNEL" to "The Bob Ross Channel", "|US| MLB NETWORK (SP)" to "MLB Network (SP)", "|US| PARAMOUNT+ WHIT SHOWTIME (EAST)" to "Paramount+ With Showtime East", "|US| THE WALKING DEAD" to "The Walking Dead",
+        )) assertEquals(raw, shown, Names.channel(raw).name)
+    }
+
+    @Test fun `one brand is written one way`() {
+        for ((raw, want) in listOf(
+            "|CA| ICI Radio Canada Moncton" to "ICI Télé Moncton", "|CA| ICI RADIO-CANADA TÉLÉ OTTAWA HD" to "ICI Télé Ottawa", "|CA| Noovo Sherbrooke (CFKS-TV)" to "Noovo Sherbrooke", "|CA| BBC EARTH CA" to "BBC Earth", "|CA| BBC CANADA" to "BBC Canada", "|CA| Global Regina News" to "Global News Regina",
+            "|CA| MSNBC HD" to "MS NOW", "|CA| YES TV HD" to "YES TV", "|CA| EWTN" to "EWTN", "|CA| MuchMusic" to "Much", "|CA| Vision" to "Vision TV", "|CA| ABCHV" to "ABCHV",
+            "|US| MTV W" to "MTV West", "|US| CINEMAX (WEST)" to "Cinemax West", "|US| beIN SPORTS 4" to "beIN Sports 4", "|US| BEIN SPORT 1" to "beIN Sports 1", "MLB TEAMS : Chicago Cubs  (CHC) HD" to "Chicago Cubs", "MLB Chicago Cubs (CHC) (F)" to "Chicago Cubs", "|US| C-SPAN 2 HD" to "C-SPAN 2",
+            "|US| SPECTRUM NEWS 1 - (KENTUCKY) - COVINGTON" to "Spectrum News 1 Covington, Kentucky", "|US| SPECTRUM NEWS 1 - (MA) WORCESTER" to "Spectrum News 1 Worcester, Massachusetts", "|US| Spectrum News 13" to "Spectrum News 13", "|US| SPECTRUM NEWS 1 - TOLEDO/LIMA" to "Spectrum News 1 Toledo/Lima",
+            "|US| The Walking Dead HD" to "The Walking Dead", "|US| THE PRICE IS RIGHT FHD (S)" to "The Price Is Right", "|US| NYPD BLUE HD" to "NYPD Blue", "|US| FIMRISE SCI-FI" to "FilmRise Sci-Fi", "|US| NFL Red Zone (Only Available On Sunday)" to "NFL RedZone",
+        )) assertEquals(raw, want, Names.channel(raw).name)
+        assertEquals("with or without The, one channel", key("|US| The Walking Dead"), key("|US| WALKING DEAD HD"))
+        assertEquals(key("|CA| Vision TV"), key("|CA| VISION")); assertEquals(key("|CA| MS NOW"), key("|CA| MSNBC HD"))
     }
 
     @Test fun `dividers are not channels`() {
@@ -186,6 +215,9 @@ class NamesTest {
         assertEquals(Topic.KIDS, t("|CA| ✪ BELL CANADA", "Treehouse"))
         assertEquals(Topic.ENTERTAINMENT, t("|CA| ✪ ENGLISH CH", "Showcase"))
         assertEquals(Topic.LOOPS, t("|US| ✪ BOX OFFICE 24/7", "Friends"))
+        assertEquals("a national news channel is news, whatever shelf it came on", Topic.NEWS, t("|CA| ✪ LOCALS CH", "CBC News Network")); assertEquals(Topic.NEWS, t("|CA| ✪ LOCALS CH", "Global News Calgary"))
+        assertEquals(Topic.LOCAL, t("|CA| ✪ CANADA SD", "ICI Télé Moncton")); assertEquals(Topic.LOCAL, t("|CA| ✪ CANADA SD", "Noovo Gatineau")); assertEquals(Topic.ENTERTAINMENT, t("|CA| ✪ LOCALS CH", "CTV Life"))
+        assertEquals("a network's main feed isn't news", Topic.ENTERTAINMENT, t("|US| ✪ NEWS", "NBC")); assertEquals(Topic.SPORTS, t("|CA| ✪ NEWS", "RDS Info Sports")); assertEquals(Topic.ENTERTAINMENT, t("|US| ✪ NEWS", "Netflix Series info"))
     }
 
     /** Local check against a real provider's category names; the list never enters the project. */

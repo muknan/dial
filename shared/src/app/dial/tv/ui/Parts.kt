@@ -1,5 +1,7 @@
 package app.dial.tv.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -286,9 +288,11 @@ fun PictureCard(url: String, name: String, width: Dp, height: Dp, onClick: () ->
             Box(Modifier.fillMaxSize().ring(focused))
         }
         if (under != null) {
-            Spacer(Modifier.height(9.dp))
-            Txt(name, style = Type.small, color = if (f && !Pointing.on) Ink.text else Ink.soft, weight = FontWeight.Medium)
-            if (under.isNotEmpty()) Txt(under, style = Type.small, color = Ink.faint)
+            // Room for a name of two lines under every card, so a row's height never depends on which names are in view.
+            Column(Modifier.heightIn(min = with(LocalDensity.current) { Type.small.lineHeight.toDp() } * 3 + 9.dp).padding(top = 9.dp)) {
+                Txt(name, style = Type.small, color = if (f && !Pointing.on) Ink.text else Ink.soft, weight = FontWeight.Medium, lines = 2)
+                if (under.isNotEmpty()) Txt(under, style = Type.small, color = Ink.faint)
+            }
         }
     }
 }

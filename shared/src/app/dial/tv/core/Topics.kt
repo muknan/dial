@@ -23,7 +23,7 @@ enum class Topic(val label: String) {
         private val events = Regex("\\bppv\\b|\\bevents?\\b|evenment|\\breplays?\\b|pay per view|daily updated|friendlies", i)
         private val loops = Regex("24 ?[/hx] ?7|24h|best actors|top movies|series 24", i)
         /** "CTV Sudbury", "Citytv Toronto": a network and a town. */
-        private val city = Regex("^(CBC|CTV 2|CTV|Global|Citytv|TVA|ICI|Rogers TV|Rogers|CHCH|CHEK|NTV|TVO|Eastlink)(?= |$)(?! (drama|comedy|sci|nature|wild|life|speed|sports?|news|rdi|artv|east|west|ppv|fireplace|explora)\\b)", i)
+        private val city = Regex("^(CBC|CTV 2|CTV|Global|Citytv|TVA|ICI|Noovo|Rogers TV|Rogers|CHCH|CHEK|NTV|TVO|Eastlink)(?= |$)(?! (drama|comedy|sci|nature|wild|life|speed|sports?|news|rdi|artv|east|west|ppv|fireplace|explora)\\b)", i)
         private val local = Regex("\\blocals?\\b", i)
         private val sports = Regex(
             "sports?\\b|\\bsn ?(1|one|360|east|west|ontario|pacific|world|now)|tsn|rds\\b|espn|\\b(nhl|nba|nfl|mlb|mls|wnba|milb|ohl|whl|qmjhl|ahl|cfl|chl|ufc|wwe|aew|f1|ncaa\\w*|epl|efl|afl|nrl|pga|btn|sec|ecb|pdc|spfl|uefa|ipl)\\b" +
@@ -55,10 +55,25 @@ enum class Topic(val label: String) {
             else -> null
         }
 
+        private val mainFeed = Regex("^(ABC|CBS|NBC|Fox|PBS|CW)( East| West)?$", i)
+        private val specialty = Regex("^CTV (life|drama|comedy|sci|nature|wild|speed)", i)
+        private val nationalNews = Regex("^(CBC News Network|CTV News|CP ?24|Global News.*|(Global|CTV|CBC|Citytv) .*\\bnews)$", i)
+        private val notice = Regex("(originals?|series?|premiere|on-demand) info$", i)
+        private val actor = Regex("\\bjr\\.? movies$", i)
+        /** Channels that providers keep putting on the wrong shelf. */
+        private fun own(s: String): Topic? = when {
+            mainFeed.matches(s) || specialty.containsMatchIn(s) || notice.containsMatchIn(s) -> ENTERTAINMENT
+            nationalNews.matches(s) -> NEWS
+            rdsInfo.containsMatchIn(s) -> SPORTS
+            actor.containsMatchIn(s) -> MOVIES
+            else -> null
+        }
+
         /** A clear category decides; a vague one ("Canada SD", "Bell Canada") lets the channel's own name decide. */
         fun of(category: String, place: String?, channel: String): Topic {
             if (place == Places.ADULT) return ADULT
             val byCategory = match(category)
+            if (byCategory == null || byCategory == LOCAL || byCategory == NEWS || byCategory == KIDS) own(channel)?.let { return it }
             if (byCategory != null) return byCategory
             return match(channel)?.takeIf { it != EVENTS && it != LOOPS } ?: if ((place == "CA" || place == Places.QUEBEC) && city.containsMatchIn(channel)) LOCAL else ENTERTAINMENT
         }
@@ -68,7 +83,7 @@ enum class Topic(val label: String) {
 /** The order people expect well-known channels in, so a list never opens on a random one. */
 object Lineup {
     private val order: Map<String, Int> = run {
-        val ca = "CBC Halifax|CTV Atlantic|CTV Atlantic Sydney|Global Halifax|CTV 2 Atlantic|Eastlink|CBC|CTV|Global|Citytv|CTV 2|CHCH|CBC Toronto|CTV Toronto|Global Toronto|Citytv Toronto|NTV|Yes TV|OMNI 1|OMNI 2|APTN|TVO|" +
+        val ca = "CBC Halifax|CTV Atlantic|CTV Atlantic Sydney|Global Halifax|CTV 2 Atlantic|Eastlink|CBC|CTV|Global|Citytv|CTV 2|CHCH|CBC Toronto|CTV Toronto|Global Toronto|Citytv Toronto|NTV|YES TV|OMNI 1|OMNI 2|APTN|TVO|" +
             "TSN 1|TSN 2|TSN 3|TSN 4|TSN 5|Sportsnet East|Sportsnet Ontario|Sportsnet 1|Sportsnet 360|Sportsnet World|Sportsnet West|Sportsnet Pacific|Sportsnet|RDS|RDS 2|RDS Info|TVA Sports|TVA Sports 2|" +
             "TSN 4K|Sportsnet 4K|Golf|NFL Network|NBA TV|MLB Network|WWE|Fight Network|" +
             "CBC News Network|CBC News|CTV News|Global News|CP24|Weather Network|BNN Bloomberg|CNN|CPAC|MSNBC|MS NOW|Fox News|BBC News|BBC World News|CNBC|CNN International|" +
@@ -88,6 +103,10 @@ object Lineup {
     const val UNKNOWN = 900
     /** Where a channel belongs in its group; [key] is "place:folded name". */
     fun rank(key: String): Int = order[key] ?: alike[key.substringAfter(':')]?.let { order["${key.substringBefore(':')}:$it"] } ?: UNKNOWN
+
+    private val seasonal = Regex("^(xmas|ambient|atmosphere)\\b| info$", RegexOption.IGNORE_CASE)
+    /** Cable codes, "info" boards and fireplaces: kept, but after everything people look for. */
+    fun last(name: String) = Names.isCode(name) || seasonal.containsMatchIn(name)
 
     private val numbered = Regex("^(.*?\\D)\\s*\\d{1,3}$")
     /** Long numbered rows ("MLB Extra Innings 1" to "14") are somewhere to look on game day; they go after the channels with names. */

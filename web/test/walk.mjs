@@ -1,5 +1,6 @@
 // Walks the built web app the way a person would, on a pretend provider with invented channels.
 //   node build.mjs && node test/walk.mjs <folder with live.ts and film.mp4> [part of a name]
+import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
@@ -32,12 +33,34 @@ const walks = {
     await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Sign out/ }).click(); await page.locator('.panel').getByRole('button', { name: 'Sign out' }).click(); await page.getByLabel('Server address').waitFor()
     const left = await page.evaluate(async () => [Object.keys(localStorage).filter(k => /login|fav|recent/i.test(k) && !/^(\[\]|""|null)?$/.test(localStorage[k])), (await indexedDB.databases()).length]); assert.deepEqual(left[0], [], 'nothing personal stays after signing out')
   },
+  async 'a channel hidden before its provider renames it stays hidden'({ page, p }) {
+    await rail(page, 'Live TV').click(); await page.locator('.chan', { hasText: 'CTV Atlantic' }).waitFor(); await page.getByRole('button', { name: 'Sports', exact: true }).first().click(); await page.locator('.chan', { hasText: 'TSN 1' }).click({ button: 'right' })
+    await page.locator('.panel').getByRole('button', { name: /^Hide/ }).click(); await until('it is gone', async () => await page.locator('.chan', { hasText: 'TSN 1' }).count() === 0)
+    p.state.rename = [/TSN ?1\b/, 'ARENA PLUS']; await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Refresh lists now/ }).click(); await page.waitForTimeout(1500); await page.getByRole('button', { name: /^Refresh lists now/ }).waitFor()
+    await rail(page, 'Live TV').click(); await page.getByRole('button', { name: 'Sports', exact: true }).first().click(); await page.locator('.chan', { hasText: 'TSN 2' }).waitFor(); assert.equal(await page.locator('.chan', { hasText: /Arena Plus/i }).count(), 0, 'it came back under its new name')
+  },
   async 'a movie: play, skip, back, carry on'({ page }) {
     await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().click(); await page.getByRole('button', { name: 'Play', exact: true }).click(); await moving(page)
     await page.mouse.move(500, 300); await page.mouse.move(520, 320); const line = await page.getByLabel('Where it is').boundingBox(); await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2); await until('the skip', async () => { const v = await video(page); return v.at > 65 && v.at < 90 }); await moving(page)
     await page.keyboard.press('ArrowRight'); await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape')
     await page.getByRole('button', { name: /^Resume at 1:/ }).waitFor(); await page.goBack(); await page.getByRole('heading', { name: 'Movies', exact: true }).waitFor()
     await rail(page, 'Home').click(); await page.getByRole('heading', { name: 'Continue watching' }).waitFor()
+  },
+  async 'an .mkv with Dolby sound, on a plan for one stream'({ page, p }) {
+    p.state.limit = 1; p.state.linger = 1200; const heard = () => page.locator('video').evaluate(v => v.webkitAudioDecodedByteCount)
+    await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().click(); await page.getByRole('button', { name: 'Play', exact: true }).click(); const t0 = Date.now(); await moving(page); if (process.env.SAY) console.log('first picture after', Date.now() - t0, 'ms', p.state.ranges)
+    assert.ok(p.state.asked.some(a => a.endsWith('.mkv')), 'the pretend file has to be an .mkv'); await until('its sound is heard', async () => await heard() > 20_000)
+    await page.mouse.move(500, 300); await page.mouse.move(520, 320); const line = await page.getByLabel('Where it is').boundingBox()
+    for (const [part, from, to] of [[.8, 110, 135], [.3, 40, 60]]) {
+      const before = await heard(); await page.mouse.move(520, 320); await page.mouse.click(line.x + line.width * part, line.y + line.height / 2); await until(`the skip to ${part}`, async () => { const v = await video(page); return v.at > from && v.at < to }); await moving(page); await until('sound after the skip', async () => await heard() > before + 20_000)
+    }
+    if (process.env.SAY) console.log('asked', p.state.asked.filter(a => /mkv/.test(a)).length, 'refused', p.state.refused, 'ranges', p.state.ranges)
+    assert.ok(p.state.refused > 0, 'the provider never refused, so this proved nothing')
+    assert.equal(await page.locator('.toast.in').count(), 0, 'nothing to complain about'); await page.keyboard.press('Escape')
+  },
+  async 'a film the provider refuses says so, not that the browser is at fault'({ page, p }) {
+    p.state.closedFilms = true; await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().click(); await page.getByRole('button', { name: 'Play', exact: true }).click()
+    await page.locator('.watch').getByText(/films come from a server browsers aren't allowed to use\. The Windows and TV apps can play it/).waitFor({ timeout: 20_000 })
   },
   async 'a dead stream gives way to the next one'({ page, p }) {
     await rail(page, 'Live TV').click(); const row = page.locator('.chan', { hasText: 'CBC Halifax' }); p.state.asked.length = 0; await row.click(); await moving(page); const first = parseInt(p.state.asked.find(a => a.startsWith('/live')).split('/').pop())
@@ -59,7 +82,7 @@ const walks = {
     await rail(page, 'Live TV').click(); const row = page.locator('.chan', { hasText: 'CBC Halifax' }), ids = () => p.state.asked.filter(a => a.startsWith('/live')).map(a => parseInt(a.split('/').pop()))
     p.state.odd.add(1002); p.state.asked.length = 0; await row.click(); await moving(page); assert.equal(ids()[0], 1002); assert.notEqual(ids().pop(), 1002)
     assert.equal(await page.locator('.toast.in', { hasText: "wasn't working" }).count(), 0, 'nothing is wrong with that stream'); await row.click(); await page.locator('.watch').waitFor(); await page.mouse.move(500, 300); await page.mouse.move(520, 320); await page.getByRole('button', { name: 'Stream info' }).click(); await page.getByText('Left out').waitFor(); await page.getByText(/can't play its format/).waitFor()
-    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); p.state.shut = true; await page.locator('.chan', { hasText: 'Global Halifax' }).click(); await page.locator('.corner .say', { hasText: 'this browser blocks the video' }).waitFor()
+    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); p.state.shut = true; await page.locator('.chan', { hasText: 'Global Halifax' }).click(); await page.locator('.corner .say', { hasText: 'blocked by this browser' }).waitFor()
   },
   async 'ready-made lists, hiding a channel and following a team'({ page }) {
     const panel = page.locator('.panel'); await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Pick your channels/ }).click(); await page.getByRole('button', { name: /^Sports \(CA\)/ }).click(); await page.getByRole('button', { name: /^Done, 1 list/ }).click()
@@ -93,7 +116,7 @@ const walks = {
     await page.keyboard.press('ArrowDown'); assert.match(await page.evaluate(() => document.activeElement.textContent), /Watch/); await page.keyboard.press('Enter'); await moving(page)
     await page.waitForTimeout(400); await page.keyboard.press('ArrowLeft'); await page.locator('.drawer').waitFor(); await page.keyboard.press('Escape'); await page.locator('.drawer').waitFor({ state: 'detached' }); assert.equal(await page.locator('.watch').count(), 1)
     const was = await page.title(); await page.keyboard.press('PageDown'); await until('the next channel', async () => await page.title() !== was); await page.keyboard.press('l'); await until('the last one', async () => await page.title() === was)
-    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); await page.keyboard.press('/'); await page.keyboard.type('tsn'); await page.locator('.now', { hasText: 'TSN 1' }).first().waitFor(); await page.keyboard.press('ArrowDown'); assert.ok(await page.evaluate(() => document.activeElement.tagName === 'BUTTON'))
+    await page.keyboard.press('Escape'); if (await page.locator('.watch').count()) await page.keyboard.press('Escape'); await page.keyboard.press('/'); await page.keyboard.type('tsn'); await page.locator('.page:has(.find) .now', { hasText: 'TSN 1' }).first().waitFor(); await page.keyboard.press('ArrowDown'); assert.ok(await page.evaluate(() => document.activeElement.tagName === 'BUTTON'))
   },
   'the guide': async ({ page }) => {
     await rail(page, 'Guide').click(); await page.locator('.cell').first().waitFor(); const cut = () => page.locator('.cell > span').evaluateAll(all => { const names = document.querySelector('.who').getBoundingClientRect().right; return all.filter(e => { const r = e.getBoundingClientRect(), c = e.parentElement.getBoundingClientRect(); return c.right > names + 40 && c.left < innerWidth && e.textContent && r.left < names - 1 }).map(e => e.textContent) }); assert.deepEqual(await cut(), []); await page.locator('.grid').evaluate(e => { e.scrollLeft += 150 }); await page.waitForTimeout(300); assert.deepEqual(await cut(), [], 'names lose their first letters'); await page.getByRole('button', { name: 'Tomorrow evening' }).click(); await page.waitForTimeout(900); const c = await page.locator('.cell:not(.none)').evaluateAll(all => { const e = all.find(x => { const r = x.getBoundingClientRect(); return r.left > 400 && r.right < innerWidth }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
@@ -112,6 +135,26 @@ const alone = {
       const list = await (await fetch(`${way}/${KEY}/${at.replace('://', '/')}/live/mary/secret/1001.m3u8`)).text(); assert.match(list, new RegExp(`^${way}/${KEY}/http/localhost:\\d+/hls/`, 'm'), 'addresses in a playlist go through the relay')
       assert.deepEqual(errors.filter(e => !/CORS|Access-Control/.test(e)), [])
     } finally { await page.context().close(); r.closeAllConnections(); r.close(); p.stop() }
+  },
+  // The real thing: a secure page and an http provider. Both names lead back to this computer.
+  async 'laptop · a browser that blocks an http provider says so, and how to fix it'(b, s) {
+    const p = provider({ clips }), at = (await p.start()).replace(/localhost|127\.0\.0\.1/, 'provider.test'), r = createServer(async (q, o) => { const a = await relay.fetch(new Request(`http://${q.headers.host}${q.url.replace('provider.test', 'localhost')}`), { KEY }); o.writeHead(a.status, Object.fromEntries(a.headers)); a.body ? Readable.fromWeb(a.body).on('error', () => o.end()).pipe(o) : o.end() }); await new Promise(ok => r.listen(0, '127.0.0.1', ok))
+    const own = await chromium.launch({ channel: 'chrome', args: ['--host-resolver-rules=MAP provider.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks', '--autoplay-policy=no-user-gesture-required'] }), context = await own.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
+    await context.route('https://dial.test/**', async w => { const a = await fetch(w.request().url().replace('https://dial.test', new URL(s.url).origin)); await w.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }) })
+    const page = await context.newPage(); page.setDefaultTimeout(12_000)
+    try {
+      await page.goto('https://dial.test/'); const go = () => page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByLabel('Server address').fill(at); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill('secret'); await go(); await page.getByText('Allow it in this browser.').waitFor({ timeout: 30_000 })
+      await page.getByRole('button', { name: /relay$/ }).click(); await page.getByLabel('Relay address').fill(`http://localhost:${r.address().port}/${KEY}`); await page.getByRole('button', { name: 'Save' }).click(); await go(); await page.getByRole('button', { name: 'Start watching' }).click(); await page.getByRole('button', { name: 'Skip for now' }).click()
+      await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().waitFor()
+      // Lists are in. Without the relay, nothing gets through any more.
+      await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Relay/ }).click(); await page.getByLabel('Relay address').fill(''); await page.getByRole('button', { name: 'Save' }).click(); assert.equal(await page.locator('.fixit').count(), 0)
+      await rail(page, 'Live TV').click(); await page.locator('.chan').first().click(); await page.locator('.corner .say', { hasText: 'This browser is blocking your provider' }).waitFor(); await page.locator('.fixit').first().click()
+      await page.locator('.panel', { hasText: 'Insecure content' }).getByRole('button', { name: 'Reload' }).waitFor(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/letin.png` }); await page.keyboard.press('Escape')
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/blocked.png` })
+      await page.reload(); await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().click(); await page.getByRole('button', { name: /^Play/ }).click()
+      await page.locator('.why', { hasText: 'This browser is blocking your provider' }).waitFor(); await page.getByRole('button', { name: 'How to fix it' }).last().waitFor(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/film.png` })
+    } finally { await own.close(); r.closeAllConnections(); r.close(); p.stop() }
   },
   async 'laptop · a wrong password, a sleeping server, then in'(b, s) {
     const p = provider({ clips }), at = await p.start(), { page } = await visit(b, 'laptop', s.url), go = async (a, w) => { await page.getByLabel('Server address').fill(a); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill(w); await page.getByRole('button', { name: 'Sign in' }).click() }
@@ -149,7 +192,7 @@ const run = async (name, f) => { const t = Date.now(); try { await f(); results.
 const jobs = [...Object.entries(walks).map(([n, f]) => [`laptop · ${n}`, async () => {
   const p = provider({ clips }), at = await p.start(), { page, errors, ctx } = await visit(edge, 'laptop', s.url), hosts = new Set(); page.setDefaultTimeout(12_000)
   ctx.on('request', r => { if (/^http/.test(r.url())) hosts.add(new URL(r.url()).host) })
-  try { await signIn(page, at); await f({ page, p, url: s.url }); assert.deepEqual(errors.filter(e => !(p.state.shut && /CORS/.test(e))), []); assert.deepEqual([...hosts].filter(h => ![new URL(s.url).host, new URL(at).host, 'raw.githubusercontent.com', 'api.tvmaze.com'].includes(h)), [], 'no other site is asked') } finally { await ctx.close(); p.stop() }
+  try { p.state.mkv = /mkv|refuses says/.test(n); await signIn(page, at); await f({ page, p, url: s.url }); assert.deepEqual(errors.filter(e => !((p.state.shut || p.state.closedFilms) && /CORS/.test(e))), []); assert.deepEqual([...hosts].filter(h => ![new URL(s.url).host, new URL(at).host, 'raw.githubusercontent.com', 'api.tvmaze.com'].includes(h)), [], 'no other site is asked') } finally { await ctx.close(); p.stop() }
 }]), ...Object.entries(alone).map(([n, f]) => [n, () => f(n.startsWith('iphone') ? safari : edge, s)])].filter(([n]) => n.includes(only))
 // Three at a time: more, and the pictures start to stutter.
 await Promise.all([0, 1, 2].map(async () => { for (let j; (j = jobs.shift());) await run(...j) }))
