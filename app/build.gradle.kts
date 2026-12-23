@@ -33,6 +33,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    sourceSets.getByName("test") { kotlin.directories += "../shared/test" }
     // Everything the TV, Windows and phone apps have in common.
     sourceSets.getByName("main") { kotlin.directories += "../shared/src"; assets.directories += "../shared/assets" }
     testOptions {

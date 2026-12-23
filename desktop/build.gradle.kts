@@ -12,7 +12,7 @@ val mpv: String? = Properties().apply { rootProject.file("local.properties").tak
 kotlin { jvmToolchain(21) }
 sourceSets {
     main { kotlin.srcDirs("src", "../shared/src"); resources.srcDirs("../shared/assets") }
-    test { kotlin.srcDirs("test") }
+    test { kotlin.srcDirs("test", "../shared/test") }
 }
 
 dependencies {
@@ -30,6 +30,15 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
     implementation("net.java.dev.jna:jna:5.19.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
+}
+
+tasks.test {
+    mpv?.let { systemProperty("jna.library.path", it) }
+    systemProperty("dial.shots", layout.buildDirectory.dir("shots").get().asFile.path)
+    listOf("dial.clips", "dial.only").forEach { k -> providers.gradleProperty(k).orNull?.let { systemProperty(k, it) } }
+    maxHeapSize = "3g"
+    testLogging { showStandardStreams = true }
 }
 
 compose.desktop {

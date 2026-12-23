@@ -70,11 +70,11 @@ import java.util.concurrent.TimeUnit
 private interface Kernel32 : Native32 { fun SetThreadExecutionState(flags: Int): Int }
 
 /** Builds the app's parts once. Everything it keeps is in one folder. */
-class DialPc(val home: File) {
+class DialPc(val home: File, clock: () -> Long = System::currentTimeMillis, picturesFrom: String = "https://api.tvmaze.com/") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", "Dial/${Device.version} (Windows)").build()) }.build()
-    val library = Library(Prefs(FileStore(File(home, "settings.json")), WindowsVault), Db(JdbcSql(File(home, "dial.db"))), http, scope, picturesFrom = "https://api.tvmaze.com/")
+    val library = Library(Prefs(FileStore(File(home, "settings.json")), WindowsVault), Db(JdbcSql(File(home, "dial.db"))), http, scope, picturesFrom = picturesFrom, clock = clock)
     val engine = MpvEngine(scope)
     val playback = Playback(library, engine, scope, ::online)
     val ui = Ui(library, playback, scope, openLink = { runCatching { Desktop.getDesktop().browse(URI(it)) }.isSuccess }, homeAddress = PhoneSetup::homeAddress)
@@ -95,37 +95,46 @@ private fun Picture(engine: MpvEngine, modifier: Modifier) = Canvas(modifier.onS
     drawIntoCanvas { it.nativeCanvas.drawImageRect(f, Rect.makeWH(f.width.toFloat(), f.height.toFloat()), Rect.makeWH(size.width, size.height), FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE), null, true) }
 }
 
+/** The whole window's contents, and what its keys do. The window itself only knows how to go full screen. */
+class Desk(private val app: DialPc, private val isWide: () -> Boolean, private val wide: (Boolean) -> Unit) {
+    fun before(e: KeyEvent): Boolean {
+        if (e.type == KeyEventType.KeyDown) Held.down(e.key) else if (e.type == KeyEventType.KeyUp) Held.up()
+        if (e.type != KeyEventType.KeyDown || !Held.first) return false
+        return when (e.key) { Key.F11 -> { wide(!isWide()); true }; else -> false }
+    }
+    fun after(e: KeyEvent): Boolean {
+        if (e.type != KeyEventType.KeyDown || e.key != Key.Escape || !Held.first) return false
+        if (BackKeys.press()) return true
+        if (isWide()) wide(false) else app.ui.back()
+        return true
+    }
+
+    @Composable
+    fun Content(width: Int, height: Int) {
+        val ui = app.ui; val play = app.playback
+        // The screens were drawn for a television 960 units wide. A desk is closer than a couch, so more fits.
+        val scale = minOf(width / 1180f, height / 664f).coerceAtLeast(0.6f)
+        CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) { App(ui) { m -> Picture(app.engine, m) } }
+        LaunchedEffect(app.library.prefs.captions) { app.engine.captions(app.library.prefs.captions) }
+        LaunchedEffect(ui.bar, height) { app.engine.lift(if (height > 0) ui.bar * 100 / height else 0) }
+        LaunchedEffect(Unit) {
+            val kernel = Native.load("kernel32", Kernel32::class.java)
+            snapshotFlow { play.status in setOf(Status.OPENING, Status.PLAYING, Status.WAITING) && !play.paused }.collectLatest { on -> while (on) { kernel.SetThreadExecutionState(3); delay(30_000) } }
+        }
+    }
+}
+
 fun main() {
     val home = System.getProperty("dial.home")?.let(::File) ?: File(System.getenv("LOCALAPPDATA") ?: System.getProperty("user.home"), "Dial")
     Logos.source = { Thread.currentThread().contextClassLoader.getResourceAsStream("logos.txt")!!.bufferedReader() }
     application {
         val app = remember { DialPc(home).also { a -> SingletonImageLoader.setSafe(a::pictures) } }
-        val ui = app.ui; val play = app.playback
         val window = rememberWindowState(width = 1280.dp, height = 760.dp)
         var before by remember { mutableStateOf(WindowPlacement.Floating) }
-        fun wide(on: Boolean) { if (on == (window.placement == WindowPlacement.Fullscreen)) return; if (on) { before = window.placement; window.placement = WindowPlacement.Fullscreen } else window.placement = before }
-        fun keys(e: KeyEvent): Boolean {
-            if (e.type == KeyEventType.KeyDown) Held.down(e.key) else if (e.type == KeyEventType.KeyUp) Held.up()
-            if (e.type != KeyEventType.KeyDown || !Held.first) return false
-            return when (e.key) { Key.F11 -> { wide(window.placement != WindowPlacement.Fullscreen); true }; else -> false }
-        }
-        fun back(e: KeyEvent): Boolean {
-            if (e.type != KeyEventType.KeyDown || e.key != Key.Escape || !Held.first) return false
-            if (BackKeys.press()) return true
-            if (window.placement == WindowPlacement.Fullscreen) wide(false) else ui.back()
-            return true
-        }
-        Window({ play.stop(); app.engine.release(); exitApplication() }, window, title = "Dial", onPreviewKeyEvent = ::keys, onKeyEvent = ::back) {
-            // The screens were drawn for a television 960 units wide. A desk is closer than a couch, so more fits.
+        val desk = remember { Desk(app, { window.placement == WindowPlacement.Fullscreen }) { on -> if (on) { before = window.placement; window.placement = WindowPlacement.Fullscreen } else window.placement = before } }
+        Window({ app.playback.stop(); app.engine.release(); exitApplication() }, window, title = "Dial", onPreviewKeyEvent = desk::before, onKeyEvent = desk::after) {
             val px = LocalWindowInfo.current.containerSize
-            val scale = (minOf(px.width / 1180f, px.height / 664f)).coerceAtLeast(0.6f)
-            CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) { App(ui) { m -> Picture(app.engine, m) } }
-            LaunchedEffect(app.library.prefs.captions) { app.engine.captions(app.library.prefs.captions) }
-            LaunchedEffect(ui.bar, px.height) { app.engine.lift(if (px.height > 0) ui.bar * 100 / px.height else 0) }
-            LaunchedEffect(Unit) {
-                val kernel = Native.load("kernel32", Kernel32::class.java)
-                snapshotFlow { play.status in setOf(Status.OPENING, Status.PLAYING, Status.WAITING) && !play.paused }.collectLatest { on -> while (on) { kernel.SetThreadExecutionState(3); delay(30_000) } }
-            }
+            desk.Content(px.width, px.height)
         }
     }
 }

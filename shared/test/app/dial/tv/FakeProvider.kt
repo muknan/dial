@@ -1,13 +1,15 @@
 package app.dial.tv
 
-import android.util.Base64
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okio.Buffer
+import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** An Xtream panel with invented content, in the naming style of a real one: tags, stars, tiny capitals, copies, empty slots, mixed types. */
@@ -30,6 +32,10 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
     /** How long the channel list takes to arrive, in milliseconds. */
     @Volatile var lag = 0L
     var emptyLive = false
+    /** Files to send for channels and for movies; without them every stream is missing. */
+    var clip: File? = null; var film: File? = null
+    /** Streams that are always missing. */
+    val dead = CopyOnWriteArrayList<Int>()
     var maxConnections = 1
     val asked = CopyOnWriteArrayList<String>()
     private val server = MockWebServer()
@@ -96,7 +102,7 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
         return b.append("</tv>").toString()
     }
     private fun short(id: Int): String {
-        fun b64(s: String) = Base64.encodeToString(s.toByteArray(), Base64.NO_WRAP)
+        fun b64(s: String) = Base64.getEncoder().encodeToString(s.toByteArray())
         val s = (now - now % 3_600_000) / 1000
         return (0..3).joinToString(",", "{\"epg_listings\":[", "]}") { """{"id":"$it","title":"${b64("Short guide show ${it + 1}")}","description":"${b64("From the short guide for $id")}","start_timestamp":"${s + it * 3600}","stop_timestamp":"${s + (it + 1) * 3600}"}""" }
     }
@@ -107,6 +113,15 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
                 val u = request.url
                 val action = u.queryParameter("action") ?: u.encodedPath.trim('/')
                 asked += action
+                val part = u.pathSegments
+                if (part.size == 4 && part[1] == "mary" && part[2] == password) {
+                    val f = if (part[0] == "live") clip else film; val id = part[3].substringBefore('.').toIntOrNull()
+                    if (f == null || id in dead) return MockResponse.Builder().code(404).build()
+                    // Movies are asked for in pieces, so skipping works.
+                    val from = request.headers["Range"]?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull()
+                    val body = Buffer().apply { java.io.RandomAccessFile(f, "r").use { r -> r.seek(from ?: 0); val b = ByteArray((f.length() - (from ?: 0)).toInt()); r.readFully(b); write(b) } }
+                    return MockResponse.Builder().code(if (from == null) 200 else 206).apply { if (part[0] != "live") { addHeader("Accept-Ranges", "bytes"); if (from != null) addHeader("Content-Range", "bytes $from-${f.length() - 1}/${f.length()}") } }.body(body).build()
+                }
                 fun ok(b: String) = MockResponse.Builder().code(200).body(b).build()
                 if (u.queryParameter("username") != "mary" || u.queryParameter("password") != password) return ok("""{"user_info":{"auth":0}}""")
                 return when (action) {
