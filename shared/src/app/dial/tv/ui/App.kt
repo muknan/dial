@@ -232,7 +232,7 @@ fun PanelView(p: Panel) {
             Column(Modifier.fillMaxHeight().width(380.dp).background(Ink.sheet).then(if (byRemote) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { } }).padding(start = 28.dp, end = edgeX - 12.dp, top = 40.dp)) {
                 if (byRemote) Txt(p.title, style = Type.title, lines = 3)
                 else Row(verticalAlignment = Alignment.Top) { Txt(p.title, Modifier.weight(1f).padding(top = 5.dp), Type.title, lines = 3); Round(Icons2.Close, "Close") { ui.ask(null) } }
-                if (p.say.isNotEmpty()) { Spacer(Modifier.height(6.dp)); Txt(p.say, style = Type.body, color = Ink.soft, lines = 9) }
+                if (p.say.isNotEmpty()) { Spacer(Modifier.height(6.dp)); Txt(p.say, style = Type.body, color = Ink.soft, lines = 11) }
                 Spacer(Modifier.height(18.dp))
                 if (p.pin != null) { PinPad(p.pin, first); return@Column }
                 val state = rememberLazyListState((p.start - 3).coerceAtLeast(0))
@@ -259,7 +259,7 @@ private fun PinPad(check: (String) -> String?, first: FocusRequester) {
     var wrong by remember { mutableStateOf<String?>(null) }
     fun add(d: Int) { wrong = null; if (typed.length < 4) typed += d; if (typed.length == 4) { wrong = check(typed); typed = "" } }
     Row(Modifier.height(28.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { repeat(4) { Dot(if (it < typed.length) Ink.paper else Ink.line, 13.dp) } }
-    Txt(wrong.orEmpty(), Modifier.padding(vertical = 8.dp), Type.small, Color(0xFFFF9A85), lines = 2)
+    Txt(wrong.orEmpty(), Modifier.padding(top = 8.dp, bottom = 14.dp), Type.small, Color(0xFFFF9A85), lines = 2)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9), listOf(-1, 0))) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (n in row) Pressable({ if (n < 0) typed = typed.dropLast(1) else add(n) }, Modifier.size(74.dp, 46.dp), rest = Ink.raised, focus = if (n == 5) first else null, label = if (n < 0) "Delete" else "$n") {

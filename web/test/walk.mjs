@@ -3,9 +3,12 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import relay from '../relay/worker.js'
-import { SCREENS, launch, provider, signIn, site, visit } from './shot.mjs'
+import { SCREENS, crowded, launch, provider, signIn, site, visit } from './shot.mjs'
 
 const clips = process.argv[2] ?? '', only = process.argv[3] ?? '', KEY = 'a-key-for-the-test-0001'
 const rail = (page, name) => page.locator('.rail').getByRole('button', { name, exact: true })
@@ -15,6 +18,14 @@ const moving = async page => { await until('a moving picture', async () => { con
 const sideways = page => page.evaluate(() => { const w = innerWidth, over = []; for (const e of document.querySelectorAll('.app button,.app h1,.app h2,.app p,.panel button,.panel p,.watch button,.watch h2')) { if (e.closest('.track,.grid,.guide .bar,.long') || !e.checkVisibility({ visibilityProperty: true })) continue; const r = e.getBoundingClientRect(); if (r.width && (r.right > w + 1 || r.left < -1)) over.push(e.textContent.slice(0, 30) + ' ' + Math.round(r.right)) } return document.documentElement.scrollWidth > w ? ['the page itself', ...over] : over })
 
 const walks = {
+  // Long names and long descriptions, as real guides have them.
+  async 'words keep clear of the buttons on every page'({ page }) {
+    const clear = async n => { await page.waitForTimeout(300); assert.deepEqual(await crowded(page), [], n) }
+    for (let i = 0; i < 4; i++) { await clear('home, pick ' + i); await page.getByRole('button', { name: 'Something else' }).click() }
+    await rail(page, 'Live TV').click(); await page.locator('.chan').first().waitFor(); await clear('live tv')
+    await rail(page, 'Guide').click(); await page.locator('.cell:not(.live):not(.none)').nth(1).click(); await page.locator('.panel').waitFor(); await clear('a programme'); await page.keyboard.press('Escape')
+    await rail(page, 'Movies').click(); await clear('movies'); await page.locator('.poster').first().click(); await page.getByRole('button', { name: 'Play', exact: true }).waitFor(); await clear('a movie')
+  },
   async 'a channel plays in the corner, then fills the window, then comes back'({ page }) {
     await rail(page, 'Live TV').click(); await page.locator('.groups').getByRole('button', { name: 'Sports', exact: true }).click(); assert.equal((await video(page)).src, '', 'choosing a list starts nothing')
     const tsn = page.locator('.chan', { hasText: 'TSN 1' }); await tsn.click(); await moving(page); assert.equal(await page.locator('.watch').count(), 0)
@@ -155,6 +166,26 @@ const alone = {
       await page.reload(); await rail(page, 'Movies').click(); await page.locator('.poster', { hasText: 'Harbour Lights' }).first().click(); await page.getByRole('button', { name: /^Play/ }).click()
       await page.locator('.why', { hasText: 'This browser is blocking your provider' }).waitFor(); await page.getByRole('button', { name: 'How to fix it' }).last().waitFor(); if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/film.png` })
     } finally { await own.close(); r.closeAllConnections(); r.close(); p.stop() }
+  },
+  // "Insecure content: Allow", set in the browser's own settings the way a person does, has to be enough for everything, on every visit.
+  async 'laptop · once an http provider is allowed, it works on every visit'(b, s) {
+    const p = provider({ clips }), at = (await p.start()).replace(/localhost|127\.0\.0\.1/, 'provider.test'), dir = await mkdtemp(join(tmpdir(), 'dial-')), home = 'https://dial.test/'
+    const open = async () => {
+      const c = await chromium.launchPersistentContext(dir, { channel: 'chrome', headless: true, viewport: { width: 1280, height: 720 }, serviceWorkers: 'block', args: ['--host-resolver-rules=MAP provider.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks', '--autoplay-policy=no-user-gesture-required'] })
+      await c.route(home + '**', async w => { const a = await fetch(w.request().url().replace('https://dial.test', new URL(s.url).origin)); await w.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }) })
+      const page = c.pages()[0] ?? await c.newPage(); page.setDefaultTimeout(12_000); return { c, page }
+    }
+    let { c, page } = await open()
+    try {
+      await page.goto('chrome://settings/content/siteDetails?site=' + encodeURIComponent(home)); await page.locator('site-details-permission[label="Insecure content"] select#permission').selectOption('allow'); await page.waitForTimeout(500)
+      await page.goto(home); await signIn(page, at)
+      for (const visit of ['first', 'second']) {
+        if (visit === 'second') { await c.close(); ({ c, page } = await open()); await page.goto(home); await page.locator('.featured').waitFor() }
+        await rail(page, 'Live TV').click(); await page.locator('.chan', { hasText: 'CBC Halifax' }).first().click(); await moving(page)
+        const n = p.state.asked.length; await rail(page, 'Settings').click(); await page.getByRole('button', { name: /^Refresh lists now/ }).click(); await until('the lists are asked for again', async () => p.state.asked.length > n + 4)
+        await page.waitForTimeout(1500); assert.equal(await page.locator('.fixit').count(), 0, `no notice about blocking on the ${visit} visit`)
+      }
+    } finally { await c.close(); p.stop(); await rm(dir, { recursive: true, force: true, maxRetries: 5 }).catch(() => {}) }
   },
   async 'laptop · a wrong password, a sleeping server, then in'(b, s) {
     const p = provider({ clips }), at = await p.start(), { page } = await visit(b, 'laptop', s.url), go = async (a, w) => { await page.getByLabel('Server address').fill(a); await page.getByLabel('Username').fill('mary'); await page.getByLabel('Password').fill(w); await page.getByRole('button', { name: 'Sign in' }).click() }

@@ -42,7 +42,10 @@ const work = {
   },
 }
 export type Work = typeof work
+const asked = new Map<number, { ok: (r: Response) => void; no: (e: Error) => void }>(); let last = 0
+net.askPage((url, wait) => new Promise((ok, no) => { const need = ++last; asked.set(need, { ok, no }); postMessage({ need, url, wait }) }))
 onmessage = async e => {
+  if (e.data.need) { const { need, body, bad } = e.data, a = asked.get(need)!; asked.delete(need); return bad ? a.no(new net.ProviderError(bad.say, bad.signIn, bad.why)) : a.ok(new Response(body)) }
   const { id, name, args } = e.data
   try { postMessage({ id, ok: await (work as any)[name](...args) }) }
   catch (x: any) { postMessage({ id, bad: x instanceof net.ProviderError ? { say: x.say, signIn: x.signIn, why: x.why } : { say: 'Something went wrong while reading your lists. Try again.', detail: String(x?.stack ?? x) } }) }

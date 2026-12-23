@@ -154,7 +154,7 @@ export function programme(c: Channel, p: Programme, from: Channel[]) {
   const now = Date.now(), live = now >= p.start && now < p.stop, days = lib.replayDays(c), again = days > 0 && p.start < now && now - p.start < days * 86_400_000
   if (live && !again) return watch(c, from)
   const on = lib.hasReminder(c, p)
-  ask({ title: p.title, say: facts(c.name, day(p.start, now), span(p.start, p.stop)) + (p.about ? '\n' + p.about : ''), choices: [
+  ask({ title: p.title, say: facts(c.name, day(p.start, now), span(p.start, p.stop)) + (p.about ? '\n\n' + p.about : ''), choices: [
     ...live ? [{ label: 'Watch live', icon: 'play' as const, act: () => watch(c, from) }] : [],
     ...again ? [{ label: live ? 'Start from the beginning' : 'Watch from the start', icon: 'restart' as const, act: () => replay(c, p) }] : [],
     ...p.start > now ? [{ label: on ? 'Cancel the reminder' : 'Remind me when it starts', detail: on ? '' : 'While Dial is open', icon: 'bell' as const, act: () => { lib.toggleReminder(c, p); say(on ? 'Reminder cancelled.' : `You'll see a reminder here at ${clock(p.start)}.`) } }] : [],
@@ -186,7 +186,7 @@ export const progressMenu = (p: Progress) => ask({ title: p.name, say: p.label |
 export const letIn = () => {
   const chromium = 'chrome' in window && !matchMedia('(pointer: coarse)').matches
   ask({ title: 'Let Dial reach your provider', say: `Your provider's address starts with http. Dial's own page is secure, so ${chromium ? 'this browser blocks the two from talking until you allow it' : "this browser doesn't let the two talk, and has no setting for it"}.\n\n` + (chromium
-    ? '1. Click the icon just left of the web address.\n2. Open Site settings.\n3. Beside Insecure content, choose Allow.\n4. Come back here and press Reload.\n\nYour sign-in and video then travel unencrypted, as they do in most IPTV apps.'
+    ? '1. Click the icon just left of the web address.\n2. Open Site settings.\n3. Beside Insecure content, choose Allow.\n4. Come back here and press Reload.\n\nYou only do this once. “Load unsafe scripts” works too, but only until you close the tab, and clearing site settings undoes it.\n\nYour sign-in and video then travel unencrypted, as they do in most IPTV apps.'
     : 'Use Dial on Windows or Android TV, which have no such limit, or set up a relay.'), choices: [
     ...chromium ? [{ label: 'Reload', icon: 'restart' as const, act: () => location.reload() }] : [], { label: 'Use a relay instead', icon: 'streams', stay: true, act: () => ask({ title: 'Relay', say: RELAY, choices: [], relay: true }) }] })
 }

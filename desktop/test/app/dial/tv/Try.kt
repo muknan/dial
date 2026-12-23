@@ -2,7 +2,7 @@ package app.dial.tv
 
 import app.dial.tv.core.Region
 import app.dial.tv.data.Login
-import app.dial.tv.device.NearClock
+import app.dial.tv.device.TrayMenu
 import app.dial.tv.device.OnlyOne
 import kotlinx.coroutines.launch
 import java.io.File
@@ -21,6 +21,7 @@ fun main(args: Array<String>) {
     } }
     val end = System.currentTimeMillis() + 30_000
     while (app.library.prefs.guideAt == 0L && System.currentTimeMillis() < end) Thread.sleep(50)
+    if (args[0] == "tray") { trayMenu(File(args[1]).parentFile); Runtime.getRuntime().halt(0) }
     if (args[0] == "screen") { screen(app, home, File(args[1]).parentFile); provider.stop(); Runtime.getRuntime().halt(0) }
     if (args[0] == "inside") { inside(app, home, File(args[1]).parentFile); provider.stop(); Runtime.getRuntime().halt(0) }
     app.engine.release(); app.library.db.close()
@@ -71,9 +72,18 @@ private fun screen(app: DialPc, home: File, out: File) {
     wide(); say("full screen again")
     SwingUtilities.invokeAndWait { w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }; Thread.sleep(1500); say("closed")
     val tray = java.awt.SystemTray.getSystemTray().trayIcons; println("near the clock: rect ${tray.size} icon, window showing ${w.isShowing}")
-    SwingUtilities.invokeAndWait { val m = NearClock({}, {}).choices(); m.show(w.takeIf { it.isShowing } ?: javax.swing.JFrame().apply { isUndecorated = true; setSize(1, 1); isVisible = true }, 0, 0); m.selectionModel.selectedIndex = 0; (m.getComponent(0) as javax.swing.JMenuItem).model.isArmed = true
-        val b = java.awt.image.BufferedImage(m.width * 2, m.height * 2, 1); b.createGraphics().apply { scale(2.0, 2.0); m.paint(this) }; javax.imageio.ImageIO.write(b, "png", File(out, "tray-menu.png")); m.isVisible = false }
+    trayMenu(out)
     SwingUtilities.invokeAndWait { tray.first().actionListeners.first().actionPerformed(java.awt.event.ActionEvent(tray.first(), 0, "")) }; Thread.sleep(1500); say("opened again")
     println("rect: icons now ${java.awt.SystemTray.getSystemTray().trayIcons.size}, saved maximised ${app.store.bool("windowMax")}, size ${app.store.text("window")}")
     app.engine.release()
+}
+
+/** The menu beside the clock exactly as Windows shows it, in the style the real app runs in: a small piece of the real screen. */
+private fun trayMenu(out: File) {
+    SwingUtilities.invokeAndWait { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }
+    lateinit var m: TrayMenu; val b = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
+    SwingUtilities.invokeAndWait { m = TrayMenu(listOf("Open Dial" to {}, "Quit Dial" to {})); m.show(java.awt.Point(b.width - 420, b.height - 20)); m.window.dispatchEvent(java.awt.event.KeyEvent(m.window, java.awt.event.KeyEvent.KEY_PRESSED, 0, 0, java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CHAR_UNDEFINED)) }
+    Thread.sleep(700); val r = m.window.bounds.apply { grow(6, 6) }
+    val shot = java.awt.Robot().createMultiResolutionScreenCapture(r).resolutionVariants.last() as java.awt.image.BufferedImage
+    javax.imageio.ImageIO.write(shot, "png", File(out, "tray-menu.png")); println("tray menu ${m.window.bounds}, picture ${shot.width}x${shot.height}"); SwingUtilities.invokeAndWait { m.window.dispose() }
 }

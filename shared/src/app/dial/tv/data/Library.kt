@@ -361,6 +361,8 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     fun nowOn(c: Channel, at: Long = now): Programme? = schedule[epg(c)]?.firstOrNull { at >= it.start && at < it.stop }
     fun nextOn(c: Channel, at: Long = now): Programme? = schedule[epg(c)]?.firstOrNull { it.start > at }
     suspend fun day(c: Channel, from: Long, until: Long): List<Programme> = io { db.programmes(epg(c), from, until) }
+    /** The guide leaves the long descriptions behind to stay quick; this gets one. */
+    suspend fun story(p: Programme): String = p.about.ifEmpty { io { db.programmes(p.epgId, p.start, p.start + 1).firstOrNull { it.start == p.start }?.about.orEmpty() } }
     suspend fun grid(from: Long, until: Long): Map<String, List<Programme>> = io { db.programmes(from, until) }
 
     private val asked = HashMap<String, Long>()

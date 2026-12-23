@@ -31,6 +31,15 @@ fun darkFrame(w: ComposeWindow) {
     }.onFailure { Journal.w("The title bar stays light", it) }
 }
 
+/** Windows 11's round corners and shadow, with a thin edge in [edge]'s colour, for a small window of our own. */
+fun roundFrame(w: java.awt.Window, edge: Color) {
+    runCatching {
+        val dwm = Native.load("dwmapi", Dwm::class.java); val h = Native.getWindowPointer(w)
+        dwm.DwmSetWindowAttribute(h, 33, IntByReference(2), 4)
+        dwm.DwmSetWindowAttribute(h, 34, IntByReference(edge.blue shl 16 or (edge.green shl 8) or edge.red), 4)
+    }.onFailure { Journal.w("Square corners", it) }
+}
+
 /** The dial: the same mark as on the TV, drawn at the size it's needed. */
 fun mark(size: Int): BufferedImage = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { b ->
     val g = b.createGraphics()

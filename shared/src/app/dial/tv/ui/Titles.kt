@@ -249,7 +249,7 @@ fun Details(t: Title) {
                         Txt(t.name, Modifier.width(560.dp), Type.display, lines = 3)
                         val genre = (info?.genre ?: show?.genre).orEmpty().ifBlank { t.genre }
                         Txt(facts(meta(t.copy(year = if (t.year > 0) t.year else info?.year ?: show?.year ?: 0, genre = genre, rating = if (t.rating > 0) t.rating else info?.rating ?: 0f), info?.minutes ?: 0), CINEMA.takeIf { copies.firstOrNull()?.let { app.dial.tv.core.Names.filmedInCinema(it.rawName) } == true }), Modifier.padding(top = 8.dp), Type.body, Ink.soft)
-                        Box(Modifier.padding(top = 12.dp).width(540.dp).height(82.dp)) { Txt(plot, style = Type.body, color = Ink.text, lines = 4) }
+                        Box(Modifier.padding(top = 12.dp).width(540.dp).height(90.dp)) { Txt(plot, style = Type.body, color = Ink.text, lines = 4) }
                         val cast = (info?.cast ?: show?.cast).orEmpty().ifBlank { t.cast }
                         Box(Modifier.height(34.dp)) { if (cast.isNotBlank()) Txt("With ${cast.split(',').take(4).joinToString(", ") { it.trim() }}", Modifier.width(540.dp), Type.small, Ink.soft) }
                         if (problem != null) Txt(problem!!, Modifier.padding(bottom = 10.dp), Type.small, Color(0xFFFF9A85))

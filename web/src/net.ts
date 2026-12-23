@@ -51,7 +51,13 @@ async function whyNot(url: string): Promise<ProviderError> {
   } catch { return new ProviderError("Couldn't reach that server. Check the address and your internet connection.", false, 'gone') }
 }
 
-async function open(url: string, wait = 90_000): Promise<Response> {
+// The browser's "Insecure content: Allow" counts for a page but never for its workers, so a worker asks the page to fetch for it.
+type Ask = (url: string, wait: number) => Promise<Response>
+let page: Ask | null = null
+export const askPage = (a: Ask) => { page = a }
+
+export async function open(url: string, wait = 90_000): Promise<Response> {
+  if (page && !relay && location.protocol === 'https:' && url.startsWith('http:')) return page(url, wait)
   let r: Response; const stop = new AbortController(); const clock = setTimeout(() => stop.abort(), wait)
   try { r = await fetch(via(url), { signal: stop.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }) }
   catch { throw stop.signal.aborted ? new ProviderError("Your provider's server took too long to answer. Try again in a few minutes.", false, 'gone') : await whyNot(url) }

@@ -100,7 +100,7 @@ export function Side({ id, children, class: k = '' }: { id: string; children: Co
   const look = () => { const e = ref.current; if (e) ends.value = `${e.scrollLeft > 4 ? 'l' : ''}${e.scrollLeft + e.clientWidth < e.scrollWidth - 4 ? 'r' : ''}` }
   useEffect(() => { look(); const o = new ResizeObserver(look); o.observe(ref.current!); return () => o.disconnect() }, []); useEffect(look)
   const move = (by: number) => ref.current!.scrollBy({ left: by * ref.current!.clientWidth * .8, behavior: 'smooth' })
-  return <div class={`side ${k}`}>
+  return <div class={`side ${k}`} data-ends={ends.value}>
     <div class="track" ref={ref} onScroll={look}>{children}</div>
     {ends.value.includes('l') && <button type="button" tabIndex={-1} class="arrow l" aria-label="Earlier in this row" onClick={() => move(-1)}><Icon name="earlier" /></button>}
     {ends.value.includes('r') && <button type="button" tabIndex={-1} class="arrow r" aria-label="Further along this row" onClick={() => move(1)}><Icon name="later" /></button>}

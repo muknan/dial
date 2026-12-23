@@ -161,7 +161,10 @@ abstract class Tour {
     protected fun onScreen(t: String) = compose.onAllNodesWithText(t, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     protected fun expectFocus(words: String) = assertTrue("expected focus on “$words” but it's on “${focus()}”", words.lowercase() in focus().lowercase())
     protected fun expect(words: String) = assertTrue("“$words” isn't on screen", onScreen(words))
-    protected fun shot(name: String) { pause(300); val b = compose.onRoot().captureToImage().asAndroidBitmap(); File(shots, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    protected fun shot(name: String) { pause(300); val b = compose.onRoot().captureToImage().asAndroidBitmap(); File(shots, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        if (name.startsWith("FAILED") || ui.panel != null || name.endsWith("menu")) return // the menu lies over the page on purpose
+        val bad = crowded(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), compose.density.density); if (bad.isNotEmpty()) throw AssertionError("$name is crowded: ${bad.joinToString()}")
+    }
     /** Presses until focus is on these words, so a tour doesn't depend on how many rows there are. */
     protected fun reach(words: String, key: Int, most: Int = 40) { repeat(most) { if (words.lowercase() in focus().lowercase()) return; press(key) }; shot("FAILED-reach"); throw AssertionError("“$words” can't be reached; stopped on “${focus()}”") }
     protected fun tab(t: Tab) { compose.runOnUiThread { ui.go(t) }; pause(700) }

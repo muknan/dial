@@ -97,7 +97,8 @@ fun Featured(picks: List<NowItem>, focus: FocusRequester?, onFocus: () -> Unit) 
     var wide by remember(title?.key) { mutableStateOf(title?.backdrop.orEmpty()) }
     var noWide by remember(title?.key) { mutableStateOf(false) } // the wide picture didn't load: the poster stands in
     LaunchedEffect(title?.key) { if (title != null && wide.isEmpty()) { delay(400); wide = lib.backdrop(title) } }
-    Box(Modifier.padding(start = 20.dp, end = edgeX, top = 16.dp).fillMaxWidth().height(238.dp).clip(RoundedCornerShape(16.dp)).background(Ink.sheet).focusProperties { onEnter = { watch.requestFocus() } }.focusGroup()) {
+    val across = if (wide.isNotEmpty() && !noWide) 480.dp else 560.dp // a poster or a logo leaves the words more room than a wide picture
+    Box(Modifier.padding(start = 20.dp, end = edgeX, top = 16.dp).fillMaxWidth().height(256.dp).clip(RoundedCornerShape(16.dp)).background(Ink.sheet).focusProperties { onEnter = { watch.requestFocus() } }.focusGroup()) {
         Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight()) {
             when {
                 wide.isNotEmpty() && !noWide -> Box(Modifier.fillMaxHeight().aspectRatio(16f / 9)) { Art(wide, "", Modifier.fillMaxSize(), titled = false) { noWide = true }; Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Ink.sheet, .45f to Color.Transparent))) }
@@ -105,7 +106,7 @@ fun Featured(picks: List<NowItem>, focus: FocusRequester?, onFocus: () -> Unit) 
                 else -> Logo(c.logo, c.mark, Modifier.padding(end = 34.dp).align(Alignment.CenterEnd).size(210.dp, 124.dp), size = 26.sp, inset = 16.dp)
             }
         }
-        Column(Modifier.fillMaxHeight().width(470.dp).padding(start = 24.dp, top = 20.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxHeight().width(across).padding(start = 24.dp, top = 20.dp, bottom = 22.dp)) {
             Row(Modifier, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                 Logo(c.logo, c.mark, Modifier.size(48.dp, 29.dp), size = 9.sp, inset = 3.dp)
                 Txt(facts(if (c.isEvent) c.slot else c.name, if (p != null || c.liveAt(lib.now)) "On now" else null), style = Type.item, color = Ink.soft)
@@ -113,8 +114,8 @@ fun Featured(picks: List<NowItem>, focus: FocusRequester?, onFocus: () -> Unit) 
             Txt(if (c.isEvent) c.shown else p?.title ?: c.name, Modifier.padding(top = 9.dp), Type.display, lines = 2, size = if ((p?.title ?: c.shown).length > 34) 24.sp else 30.sp)
             if (p != null) Txt(facts("Until ${clock(p.stop)}", title?.takeIf { it.kind == Kind.MOVIE && it.year > 0 }?.year?.toString(), p.episode.ifEmpty { title?.genre?.split(',')?.take(2)?.joinToString(",").orEmpty() }), Modifier.padding(top = 5.dp), Type.body, Ink.soft)
             val about = p?.about.orEmpty().ifEmpty { title?.plot.orEmpty() }
-            if (about.isNotEmpty()) Txt(about, Modifier.padding(top = 6.dp).width(380.dp), Type.small, Ink.faint, lines = 3)
-            Spacer(Modifier.weight(1f))
+            // As many whole lines as there is room for, and always a clear gap before the buttons.
+            if (about.isNotEmpty()) Txt(about, Modifier.weight(1f).padding(top = 8.dp, bottom = 16.dp).width(across - 70.dp), Type.small, Ink.faint, lines = 3) else Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn("Watch", { ui.watch(c) }, icon = Icons2.Play, focus = watch, main = true, onFocus = { if (it) onFocus() })
                 if (picks.size > 1) Btn("Something else", { ui.pick = picks[(i + 1) % picks.size].channel.key }, icon = Icons2.Next, onFocus = { if (it) onFocus() })

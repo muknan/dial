@@ -89,6 +89,9 @@ fun GuidePage() {
         return out
     }
     val here = channel?.let { c -> line(c).firstOrNull { cursor >= it.start && cursor < it.stop } ?: line(c).first() }
+    var story by remember { mutableStateOf<Pair<Programme, String>?>(null) }
+    LaunchedEffect(here) { if (here != null && here.title.isNotEmpty()) { kotlinx.coroutines.delay(120); story = here to lib.story(here) } }
+    val about = story?.takeIf { it.first == here }?.second.orEmpty()
     val oldest = start - (channels.maxOfOrNull { it.archiveDays } ?: 0).coerceAtMost(2) * 48 * HALF; val newest = start + 72 * 2 * HALF
 
     fun jump(to: Long) { window = (to - to % HALF).coerceIn(oldest, newest); cursor = to }
@@ -115,7 +118,7 @@ fun GuidePage() {
             Column(Modifier.weight(1f)) {
                 Txt(here?.title?.ifEmpty { null } ?: channel?.name ?: "Guide", style = Type.title)
                 if (channel != null && here != null) Txt(facts(channel.name, if (here.title.isEmpty()) "No guide information" else "${day(here.start, lib.now)}, ${span(here.start, here.stop)}", here.episode, if (lib.replayDays(channel) > 0 && here.start < lib.now && here.title.isNotEmpty()) "Can be replayed" else null, if (lib.hasReminder(channel, here)) "Reminder set" else null), Modifier.padding(top = 3.dp), Type.body, Ink.soft)
-                if (here != null && here.about.isNotEmpty()) Txt(here.about, Modifier.padding(top = 3.dp, end = 40.dp), Type.small, Ink.faint)
+                if (about.isNotEmpty()) Txt(about, Modifier.padding(top = 3.dp, end = 40.dp), Type.small, Ink.faint)
             }
             StatusLine()
         }

@@ -1,5 +1,14 @@
 package app.dial.tv.ui
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -75,12 +84,31 @@ fun rememberPlace(id: String): LazyListState {
 fun SideRow(modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(), contentPadding: PaddingValues = PaddingValues(0.dp), horizontalArrangement: Arrangement.Horizontal = Arrangement.Start, arrow: Dp = 40.dp, always: Boolean = false, content: LazyListScope.() -> Unit) {
     if (!byMouse) return LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, content = content)
     val hover = remember { MutableInteractionSource() }; val over by hover.collectIsHoveredAsState(); val scope = rememberCoroutineScope()
+    fun move(way: Int) { scope.launch { state.animateScrollBy(way * state.layoutInfo.viewportSize.width * .8f) } }
+    // Buttons keep clear of their arrows: those stand beside the row, and the row fades out where it goes on.
+    if (always) return Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        if (state.canScrollBackward) Arrow(false, Modifier, arrow) { move(-1) }
+        Box(Modifier.weight(1f).fading(state)) { LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, content = content) }
+        if (state.canScrollForward) Arrow(true, Modifier, arrow) { move(1) }
+    }
     Box(Modifier.fillMaxWidth().hoverable(hover)) {
         LazyRow(modifier, state, contentPadding, horizontalArrangement = horizontalArrangement, content = content)
-        fun move(way: Int) { scope.launch { state.animateScrollBy(way * state.layoutInfo.viewportSize.width * .8f) } }
-        if ((over || always) && state.canScrollBackward) Arrow(false, Modifier.align(Alignment.CenterStart).padding(start = if (always) 0.dp else 6.dp), arrow) { move(-1) }
-        if ((over || always) && state.canScrollForward) Arrow(true, Modifier.align(Alignment.CenterEnd).padding(end = if (always) 0.dp else 14.dp), arrow) { move(1) }
+        if (over && state.canScrollBackward) Arrow(false, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), arrow) { move(-1) }
+        if (over && state.canScrollForward) Arrow(true, Modifier.align(Alignment.CenterEnd).padding(end = 14.dp), arrow) { move(1) }
     }
+}
+
+private fun Modifier.fading(state: LazyListState) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent(); val w = 36.dp.toPx()
+    if (state.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), Offset.Zero, Size(w, size.height), blendMode = BlendMode.DstIn)
+    if (state.canScrollForward) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height), blendMode = BlendMode.DstIn)
+}
+
+/** One under the other, as many as fit whole; the rest stay away instead of being cut through the middle. */
+@Composable
+fun Whole(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { all, c ->
+    var y = 0; val fit = all.map { it.measure(c.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)) }.takeWhile { y += it.height; y <= c.maxHeight }
+    layout(c.maxWidth, fit.sumOf { it.height }.coerceIn(c.minHeight, c.maxHeight)) { var at = 0; for (p in fit) { p.placeRelative(0, at); at += p.height } }
 }
 
 @Composable

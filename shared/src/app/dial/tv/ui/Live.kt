@@ -128,7 +128,7 @@ fun LivePage() {
                 }
             }
         }
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(if (byMouse) 30.dp else 20.dp))
         // Browsing other lists with the mouse leaves what's playing, and its story, where they are.
         val shown = if (Pointing.on && !ui.inChannels) ui.play.channel ?: current else current
         Side(shown, { shown?.let { ui.watch(it, channels.takeIf { l -> it in l }.orEmpty()) } }, Modifier.width(if (tight) 240.dp else 286.dp).fillMaxHeight().padding(top = edgeY, bottom = edgeY))
@@ -202,11 +202,10 @@ private fun Side(c: Channel?, open: () -> Unit, modifier: Modifier) {
             if (about.isNotEmpty()) Txt(about, Modifier.padding(top = 9.dp), Type.small, Ink.soft, lines = 3)
         } else if (!c.isEvent) Txt("No guide information for this channel.", style = Type.small, color = Ink.faint, lines = 2)
         val later = list.filter { it.start > lib.now && it.epgId == lib.epg(c) }.take(3)
-        if (later.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+        Whole(Modifier.weight(1f)) {
+            if (later.isNotEmpty()) Spacer(Modifier.height(14.dp))
             for (p in later) Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { Txt(clock(p.start), Modifier.width(66.dp), Type.number, Ink.faint, size = 12.5.sp); Txt(p.title, style = Type.small, color = Ink.soft) }
         }
-        Spacer(Modifier.weight(1f))
         val hint by remember { derivedStateOf { ui.inChannels } }
         if (hint) Txt(if (byRemote) "Hold OK for more" else "Click the picture for full screen. ${Say.more("a channel")} for more.", style = Type.small, color = Ink.faint, weight = FontWeight.Normal, lines = 2)
     }

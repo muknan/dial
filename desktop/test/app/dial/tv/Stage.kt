@@ -67,9 +67,13 @@ class Stage(val width: Int = 1280, val height: Int = 720, signedIn: Boolean = tr
     fun pause(ms: Long = 350) { val end = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < end) { frame().close(); Thread.sleep(12) } }
     fun until(what: String, ms: Long = 12_000, draw: Boolean = true, ok: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
-        while (!ui(ok)) { if (draw) pause(60) else Thread.sleep(30); if (System.currentTimeMillis() > end) { if (draw) shot("FAILED-" + what.replace(' ', '-')); throw AssertionError("Waited too long for $what") } }
+        while (!ui(ok)) { if (draw) pause(60) else Thread.sleep(30); if (System.currentTimeMillis() > end) { if (draw) picture("FAILED-" + what.replace(' ', '-')); throw AssertionError("Waited too long for $what") } }
     }
-    fun shot(name: String) = frame().use { i -> File(shots, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
+    fun shot(name: String) {
+        picture(name); if (ui { ui.panel != null }) return
+        val bad = ui { scene.semanticsOwners.flatMap { crowded(it.unmergedRootSemanticsNode, 1f) } }; if (bad.isNotEmpty()) throw AssertionError("$name is crowded: ${bad.joinToString()}")
+    }
+    private fun picture(name: String) = frame().use { i -> File(shots, "$name.png").writeBytes(i.encodeToData(EncodedImageFormat.PNG)!!.bytes) }
 
     /** Whether the screen is black around [at]. */
     fun black(at: Offset) = frame().use { i -> org.jetbrains.skia.Bitmap.makeFromImage(i).use { b -> (-40..40 step 10).all { d -> b.getColor(at.x.toInt() + d, at.y.toInt() + d / 2) and 0xFFFFFF == 0 } } }

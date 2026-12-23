@@ -97,7 +97,7 @@ fun SearchPage() {
         if (query.trim().length >= 3) {
             val w = query.trim(); val on = lib.follows.any { it.equals(w, true) }
             Btn(if (on) "Following" else "Follow “${w.take(14)}${if (w.length > 14) "…" else ""}”", { val name = lib.follows.firstOrNull { it.equals(w, true) } ?: w.split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }; lib.follow(name, !on); ui.say(if (on) "$name is no longer on Home." else "$name now has its own row on Home.") }, Modifier.onArrow(Key.DirectionRight) { runCatching { answers.requestFocus() }; true }, icon = if (on) Icons2.Star else Icons2.StarOff, on = on)
-            Txt("Puts its games and episodes on Home.", Modifier.padding(top = 7.dp, start = 2.dp), Type.small, Ink.faint)
+            Txt("Puts its games and episodes on Home.", if (byRemote) Modifier.padding(top = 7.dp, start = 2.dp) else Modifier, Type.small, Ink.faint)
         }
     }
     val results: @Composable () -> Unit = {
@@ -109,11 +109,11 @@ fun SearchPage() {
         }
     }
     if (!byRemote) {
-        Column(Modifier.fillMaxSize().padding(start = 20.dp, top = edgeY)) {
-            Row(Modifier.fillMaxWidth().height(66.dp).padding(end = edgeX), Arrangement.spacedBy(16.dp), Alignment.Top) {
-                SearchBox(first, Modifier.width(420.dp)); Column(Modifier.weight(1f)) { follow() }; StatusLine()
+        Column(Modifier.fillMaxSize().padding(start = 14.dp, top = edgeY)) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = edgeX), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Search", style = Type.display); StatusLine() }
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = edgeX, top = 12.dp, bottom = 10.dp).height(44.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                SearchBox(first, Modifier.width(420.dp)); follow()
             }
-            Spacer(Modifier.height(4.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) { results() }
         }
         return
@@ -258,11 +258,11 @@ fun SettingsPage() {
     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = edgeX, top = edgeY)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { Txt("Settings", style = Type.display); StatusLine() }
         Spacer(Modifier.height(12.dp))
-        Pivoted(.4f) { Box {
+        Pivoted(.4f) { Box(Modifier.fillMaxSize()) {
             Scroller(state)
-            LazyColumn(Modifier.width(680.dp).fillMaxHeight().focusGroup(), state, contentPadding = PaddingValues(bottom = 50.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxSize().focusGroup(), state, contentPadding = PaddingValues(bottom = 50.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(all, { _, x -> x.id }) { _, x ->
-                    Column {
+                    Column(Modifier.width(680.dp)) {
                         if (x.section.isNotEmpty()) Txt(x.section, Modifier.padding(start = 14.dp, top = 18.dp, bottom = 7.dp), Type.small, Ink.faint)
                         Pressable(x.act, Modifier.fillMaxWidth(), focus = if (x.id == at) focus else null, onFocus = { if (it) { at = x.id; ui.spot["settings"] = x.id } }) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {

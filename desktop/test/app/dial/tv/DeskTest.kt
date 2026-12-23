@@ -72,11 +72,17 @@ class DeskTest {
         assertTrue("the held picture changed", before.contentEquals(after))
     }
 
+    @Test fun `whatever is on, the card on Home has room for it`() = Stage().use { s ->
+        var full = 0
+        repeat(6) { n -> s.shot("card-$n"); if (s.has("Three generations")) full++; s.click("Something else"); s.pause(700) }
+        assertTrue("no card had a description, so this proved nothing", full > 1)
+    }
+
     @Test fun `the guide by mouse`() = Stage().use { s ->
         s.click("Guide"); s.pause(900); s.ui { s.ui.group = "place:CA" }; s.pause(700); s.shot("guide-canada")
         val name = s.find("CBC Halifax"); s.wheel(Offset(700f, 500f), 3f); s.pause(300); assertFalse("the wheel moves the rows", s.has("CBC Halifax").also { println("$name") })
         s.wheel(Offset(700f, 500f), -9f); s.click("Later"); s.pause(400); s.move(Offset(900f, 330f)); s.pause(200); s.shot("guide-later")
-        s.click(Offset(900f, 330f)); s.pause(400); assertTrue("a later programme offers a reminder", s.has("Remind me")); s.shot("guide-programme")
+        s.click(Offset(900f, 330f)); s.pause(400); assertTrue("a later programme offers a reminder", s.has("Remind me")); assertTrue("and says what it is about", s.has("What happens next")); s.shot("guide-programme")
     }
 
     @Test fun `typing in search`() = Stage().use { s ->

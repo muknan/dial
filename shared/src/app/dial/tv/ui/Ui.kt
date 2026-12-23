@@ -263,12 +263,12 @@ class Ui(val lib: Library, val play: Playback, val scope: CoroutineScope, val op
         val live = now in p.start until p.stop; val days = lib.replayDays(c); val replay = days > 0 && p.start < now && now - p.start < days * 86_400_000L
         if (live && !replay) return watch(c, from)
         val on = lib.hasReminder(c, p)
-        ask(Panel(p.title, facts(c.name, day(p.start, now), span(p.start, p.stop)) + if (p.about.isNotEmpty()) "\n${p.about}" else "", buildList {
+        scope.launch { val about = lib.story(p); ask(Panel(p.title, facts(c.name, day(p.start, now), span(p.start, p.stop)) + if (about.isNotEmpty()) "\n\n$about" else "", buildList {
             if (live) add(Choice("Watch live", icon = Icons2.Play) { watch(c, from) })
             if (replay) add(Choice(if (live) "Start from the beginning" else "Watch from the start", icon = Icons2.Restart) { zapTo(c); play.catchUp(c, p); play.full(true) })
             if (p.start > now) add(Choice(if (on) "Cancel the reminder" else "Remind me when it starts", if (on) "" else "While Dial is open", icon = Icons2.Bell) { lib.toggleReminder(c, p); say(if (on) "Reminder cancelled." else "You'll see a reminder here at ${clock(p.start)}.") })
             if (!live) add(Choice("Go to ${c.name}", "Live now", icon = Icons2.Live) { watch(c, from) })
-        }, start = 0))
+        }, start = 0)) }
     }
 
     // ---- Movies and shows ----
