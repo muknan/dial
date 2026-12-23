@@ -3,6 +3,7 @@ package app.dial.tv.data
 import app.dial.tv.device.Journal
 import app.dial.tv.core.Channel
 import app.dial.tv.core.Names
+import app.dial.tv.core.OnTv
 import app.dial.tv.core.Topic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +49,8 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
 
     suspend fun find(c: Channel, p: Programme): Cover = withContext(Dispatchers.IO) {
         val here = quick(p)
-        if (!here.empty || web.isEmpty() || !webOn() || long(p) || c.isEvent || c.topic in setOf(Topic.SPORTS, Topic.NEWS, Topic.ADULT, Topic.LOOPS) || unnamed.containsMatchIn(p.title)) return@withContext here
-        val name = read(p.title).first; val key = Names.fold(name)
+        if (!here.empty || web.isEmpty() || !webOn() || long(p) || c.isEvent || c.topic in setOf(Topic.SPORTS, Topic.NEWS, Topic.ADULT, Topic.LOOPS) || !named(p.title)) return@withContext here
+        val name = OnTv.read(p.title).first; val key = Names.fold(name)
         if (key.length < 4) return@withContext here
         val saved = db.cover(key)
         val url = if (saved != null && clock() - saved.second < (if (saved.first.isEmpty()) 14 else 90) * 86_400_000L) saved.first else oneAtATime.withLock {
@@ -74,9 +75,8 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
 
     private fun own(p: Programme): Title? {
         if (!named(p.title)) return null
-        if (unnamed.containsMatchIn(p.title)) return null
-        val (name, written) = read(p.title)
-        val year = if (written > 0) written else inAbout.find(p.about)?.groupValues?.get(1)?.toInt() ?: 0
+        val (name, written) = OnTv.read(p.title)
+        val year = if (written > 0) written else OnTv.yearIn(p.about)
         val all = db.titlesNamed(Names.fold(name)).ifEmpty { return null }
         val want = if (long(p)) Kind.MOVIE else Kind.SHOW
         if (year > 0) return all.firstOrNull { it.year == year && it.kind == want } ?: all.firstOrNull { it.year == year } ?: all.filter { it.kind == want && abs(it.year - year) <= 1 }.singleOrNull()
@@ -84,22 +84,8 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
     }
 
     companion object {
-        private val lead = Regex("^\\s*(?:live|new|movie|late movie|film|cinema|premiere)\\s*[:|-]\\s*", RegexOption.IGNORE_CASE)
-        private val tail = Regex("\\s*(?:\\((?:new|live|repeat|r|hd)\\)|\\s(?:NEW|LIVE))\\s*$")
-        private val year = Regex("\\s*[(\\[]((?:19|20)\\d{2})[)\\]]\\s*$")
-        private val inAbout = Regex("\\(((?:19|20)\\d{2})\\)")
-        /** Titles that name no particular programme, and church programmes that share a name with a well-known show. */
-        private val unnamed = Regex("paid prog|infomercial|to be announced|\\btba\\b|no (information|programme|program|data)|programming|sign ?off|off ?air|\\bnews(cast)?\\b|weather|^(movie|film|sports?|various)$|^(tomorrow'?s world|turning point.*|in touch.*|it is written|amazing facts.*|hour of power|key of david|day of discovery|daily mass|sunday mass)$|teleshopping|\\bvs?\\.? | at .+ at ", RegexOption.IGNORE_CASE)
-
-        /** "Movie: Dune (2021)" → "Dune", 2021. */
-        fun read(title: String): Pair<String, Int> {
-            var s = Names.plain(title).replace(lead, "").replace(tail, "")
-            val y = year.find(s)?.also { s = s.substring(0, it.range.first) }?.groupValues?.get(1)?.toInt() ?: 0
-            return s.trim() to y
-        }
-        private val saysFilm = Regex("^\\s*(?:late )?(?:movie|film|cinema)\\s*[:|-]", RegexOption.IGNORE_CASE)
         /** Over an hour and ten, or the guide says so. */
-        fun isFilm(p: Programme) = p.stop - p.start >= 70 * 60_000L || saysFilm.containsMatchIn(p.title)
-        fun named(title: String) = !unnamed.containsMatchIn(title)
+        fun isFilm(p: Programme) = p.stop - p.start >= 70 * 60_000L || OnTv.saysFilm(p.title)
+        fun named(title: String) = OnTv.named(title)
     }
 }

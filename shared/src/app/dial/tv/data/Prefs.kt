@@ -50,6 +50,8 @@ class Prefs(private val store: Store, private val vault: Vault) {
     var guideShift by int("guideShift", 0)
     var hls by bool("hls", false)
     var captions by bool("captions", false)
+    /** Windows: closing the window leaves Dial beside the clock. */
+    var staysOpen by bool("staysOpen", true)
     var zone by text("zone", "")
     var connections by int("connections", 0)
     var expires by long("expires")

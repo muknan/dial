@@ -70,6 +70,9 @@ class FakeProvider(val now: Long = 1_797_724_800_000L /* Sat 19 Dec 2026, 8:00 P
     ) + (1..60).map { "EN - Northern Story $it (${1990 + it % 35})" to listOf(if (it % 2 == 0) 102 else 103) } +
         listOf("EN - Unité 9 (2019)" to listOf(102), "EN - Quai Nord (2018)" to listOf(112), "Uzak Deniz (2026) esub" to listOf(111))
     private val shows = listOf("EN - Lobster Season (2024)" to listOf(201, 202), "EN - The Antigonish Files (2025)" to listOf(201), "EN - Two Doors Down (2023)" to listOf(203), "EN - Glasshouse (2022) 4K" to listOf(202)) + (1..20).map { "EN - Series Number $it (2020)" to listOf(201) }
+    /** Every channel's name with its category, and every movie's and show's with its first one's country. */
+    fun names() = channels.map { it.name to "${it.cat}" }
+    fun titles() = movies.map { (n, c) -> n to app.dial.tv.core.Names.category(vodCats.getValue(c[0])).place } + shows.map { (n, c) -> n to app.dial.tv.core.Names.category(showCats.getValue(c[0])).place }
     fun posterUrl(i: Int) = "http://pictures.test/poster/$i.png"
 
     private fun j(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""

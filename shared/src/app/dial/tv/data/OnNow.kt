@@ -1,6 +1,7 @@
 package app.dial.tv.data
 
 import app.dial.tv.core.Channel
+import app.dial.tv.core.Games
 import app.dial.tv.core.Lineup
 import app.dial.tv.core.Names
 import app.dial.tv.core.Topic
@@ -44,7 +45,7 @@ fun whatsOn(lib: Library): OnNow {
         knownAt[c.key]?.let { s += 12 - it * 8.0 / 120 }
         if (title != null) s += 18 + title.rating
         else if (!x.cover.empty) s += 12
-        if (c.topic == Topic.SPORTS && Library.isGame(p.title)) s += 24
+        if (c.topic == Topic.SPORTS && Games.isOne(p.title)) s += 24
         if (c.topic == Topic.NEWS) s -= 12
         if (c.topic == Topic.KIDS) s -= 8
         if (gone(x) < .25) s += 8

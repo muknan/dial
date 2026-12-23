@@ -4,3 +4,7 @@ local.properties
 build/
 *.apk
 *.jks
+node_modules/
+web/dist/
+web/rules/
+.vercel/

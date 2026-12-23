@@ -37,7 +37,7 @@ object Names {
     private val openTag = Regex("^\\s*([A-Z]{2,9}(?:-[A-Za-z]{1,2})?|\\+18|18\\+)(?:\\s*[|┃│:]|\\s+[-–]|(?<=\\b(?:CA|US|UK))\\s+(?=\\([^\\d)]))\\s*")
     private val ornament = Regex("[^\\p{L}\\p{M}\\p{N}&+'’.,\\-/:!?()#@%]")
     private val spaces = Regex("\\s+")
-    private val emptyBrackets = Regex("\\(\\s*[A-Z]?\\s*\\)|\\[\\s*]")
+    private val emptyBrackets = Regex("\\(\\s*[A-Z]?\\s*\\)|\\[\\s*\\]")
 
     // ---- A list holds up to 100,000 names and a TV box reads patterns slowly, so plain letters take a short cut and a pattern runs only where it could match. ----
 
@@ -186,13 +186,13 @@ object Names {
         )
     }
 
-    private val leadingThe = Regex("(?i)^the\\s+")
-    private val endChannel = Regex("(?i)\\s+channel$")
-    private val shortSportsnet = Regex("(?i)^SN\\s*(?=(\\d|one\\b|east|west|ontario|pacific|world|now|360))")
-    private val endCanada = Regex("(?i)\\s+\\(?(canada|ca|can)\\)?$")
-    private val endUs = Regex("(?i)(?<=\\S{3})\\s+\\(?(usa|us)\\)?$")
-    private val endUk = Regex("(?i)(?<=\\S{2})\\s+\\(?uk\\)?$")
-    private val spelledNumber = Regex("(?i)\\b(sportsnet|tsn|ctv|bbc|itv|channel) (one|two|three|four|five)\\b")
+    private val leadingThe = Regex("^the\\s+", RegexOption.IGNORE_CASE)
+    private val endChannel = Regex("\\s+channel$", RegexOption.IGNORE_CASE)
+    private val shortSportsnet = Regex("^SN\\s*(?=(\\d|one\\b|east|west|ontario|pacific|world|now|360))", RegexOption.IGNORE_CASE)
+    private val endCanada = Regex("\\s+\\(?(canada|ca|can)\\)?$", RegexOption.IGNORE_CASE)
+    private val endUs = Regex("(?<=\\S{3})\\s+\\(?(usa|us)\\)?$", RegexOption.IGNORE_CASE)
+    private val endUk = Regex("(?<=\\S{2})\\s+\\(?uk\\)?$", RegexOption.IGNORE_CASE)
+    private val spelledNumber = Regex("\\b(sportsnet|tsn|ctv|bbc|itv|channel) (one|two|three|four|five)\\b", RegexOption.IGNORE_CASE)
 
     private fun canonical(name: String, place: String?): String {
         val low = name.lowercase(Locale.ROOT)
@@ -223,14 +223,14 @@ object Names {
 
     /** "(AHL) Laval Rocket", "(OHL) Barrie Colts BAR": the team first, its league after it. */
     private val league = Regex("^\\(([A-Z]{2,5})\\) ([A-Za-z].*?)(?: [A-Z]{2,3})?$")
-    private val mlbTeam = Regex("(?i)^MLB Teams ?: ?")
-    private val tightNumber = Regex("(?i)\\b(TSN|RDS|CTV|ESPN|HBO|OMNI|PLUS)-?(\\d)(?=\\b)")
-    private val tnt = Regex("(?i)^TNT Sport (\\d+)$")
-    private val oldCrave = Regex("(?i)^TMN ?(\\d)E?(?: \\(.*\\))?$")
+    private val mlbTeam = Regex("^MLB Teams ?: ?", RegexOption.IGNORE_CASE)
+    private val tightNumber = Regex("\\b(TSN|RDS|CTV|ESPN|HBO|OMNI|PLUS)-?(\\d)(?=\\b)", RegexOption.IGNORE_CASE)
+    private val tnt = Regex("^TNT Sport (\\d+)$", RegexOption.IGNORE_CASE)
+    private val oldCrave = Regex("^TMN ?(\\d)E?(?: \\(.*\\))?$", RegexOption.IGNORE_CASE)
     /** "NFL | NFL Network": the shelf's name, then the channel's. */
-    private val twice = Regex("(?i)^(NFL|NBA|NHL|MLB) +\\1 +")
-    private val cityTv = Regex("(?i)^city ?(?:tv)?(?=\\s|$)")
-    private val junior = Regex("(?i)\\b(disney|family|nick) (?:jr\\.?|junior)$")
+    private val twice = Regex("^(NFL|NBA|NHL|MLB) +\\1 +", RegexOption.IGNORE_CASE)
+    private val cityTv = Regex("^city ?(?:tv)?(?=\\s|$)", RegexOption.IGNORE_CASE)
+    private val junior = Regex("\\b(disney|family|nick) (?:jr\\.?|junior)$", RegexOption.IGNORE_CASE)
     /** One station, one name: the long, the short and the misspelt forms of channels nearly every list carries. */
     private val known: Map<String, String> = buildMap {
         fun all(name: String, vararg others: String) { put(fold(name), name); for (o in others) put(fold(o), name) }
@@ -291,11 +291,11 @@ object Names {
     private val dayFirst = Regex("[\\s.]*(\\d{2})\\.(\\d{2})\\.((?:20)?\\d{2})\\.?$")
     private val yearFirst = Regex("[\\s.]*(20\\d{2})\\.(\\d{2})\\.(\\d{2})\\.?$")
     private val collection = Regex("\\s-\\s.*\\bCollection$")
-    private val subbed = Regex("(?:\\s-)?\\s+(?:SUB|SUBBED|DUBBED|(?i:e-?subs?|msubs?))$")
+    private val subbed = Regex("(?:\\s-)?\\s+(?:SUB|SUBBED|DUBBED|[eE]-?[sS][uU][bB][sS]?|[mM][sS][uU][bB][sS]?)$")
     private val initials = Regex("(?:^|[ ,])(?:\\p{L}\\.){1,}\\p{L}$")
     private val ripped = Regex("^(.+?\\s(?:19|20)\\d{2})\\s(?:2160p|1080p|720p)\\b.*$")
     private val shoutedTail = Regex("(?<=[)\\]])\\s+[A-Z]{3,}(?: [A-Z]{3,})+$")
-    private val wweRaw = Regex("(?i)\\bWWE\\W+(?:Monday\\W+Night\\W+)?RAW\\b")
+    private val wweRaw = Regex("\\bWWE\\W+(?:Monday\\W+Night\\W+)?RAW\\b", RegexOption.IGNORE_CASE)
     private val leans = setOf("of", "to", "in", "class", "summer", "year")
     private val longDate = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.ENGLISH)
     private fun dated(y: Int, m: Int, d: Int) = runCatching { java.time.LocalDate.of(if (y < 100) 2000 + y else y, m, d).format(longDate) }.getOrNull()
@@ -350,7 +350,7 @@ object Names {
     private val adultWords = Regex("\\bxxx\\b|\\badults?\\b|\\bporn|^\\s*\\+?18", RegexOption.IGNORE_CASE)
     private val quebecWord = Regex("qu[eé]bec", RegexOption.IGNORE_CASE)
     private val multiWord = Regex("\\bMULTI\\b")
-    private val categoryNoise = Regex("(?i)\\bMULTI[- ]?SUBS?\\b|\\bMULTI\\b|^ORIGINAL\\b|\\bch(annels?|aines)?\\b")
+    private val categoryNoise = Regex("\\bMULTI[- ]?SUBS?\\b|\\bMULTI\\b|^ORIGINAL\\b|\\bch(annels?|aines)?\\b", RegexOption.IGNORE_CASE)
     private val copyLetter = Regex("\\s[A-B]$")
 
     fun category(raw: String): Parsed {

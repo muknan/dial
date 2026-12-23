@@ -241,6 +241,7 @@ fun SettingsPage() {
         add(Setting("pictures", "Pictures for what's on", onOff(p.webPictures), "Looks up the name of a show on TVmaze, a free TV database, when your provider has no picture for it.") { p.webPictures = !p.webPictures; lib.covers.forget() })
         if (byRemote) add(Setting("tvhome", "Show on the ${Device.kind}'s home screen", onOff(p.onTvHome), "Your channels and what you're halfway through, outside Dial.") { p.onTvHome = !p.onTvHome })
         add(Setting("start", "When Dial opens", if (p.startOnLastChannel) "Last channel" else "Home", section = "Guide and start") { p.startOnLastChannel = !p.startOnLastChannel })
+        if (ui.window != null) add(Setting("close", "When you close the window", if (p.staysOpen) "Stay near the clock" else "Quit", "Staying means Dial opens at once and reminders still come. Nothing plays.") { p.staysOpen = !p.staysOpen })
         add(Setting("shift", "Guide times", if (p.guideShift == 0) "As sent by your provider" else "%+.1f hours".format(p.guideShift / 60f).replace(".0", ""), "Fix a guide that runs early or late. The ${Device.kind}'s own time is ${clock(lib.now)}.") {
             pick("Guide times", "If a 7:00 show is listed at 6:00, choose +1 hour.", (-8..8).map { it * 60 to if (it == 0) "As sent by your provider" else "%+d %s".format(it, if (it == 1 || it == -1) "hour" else "hours") }, p.guideShift) { lib.shiftGuide(it) }
         })

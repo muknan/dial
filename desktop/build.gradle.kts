@@ -45,7 +45,7 @@ dependencies {
 tasks.test {
     mpv?.let { systemProperty("jna.library.path", it) }
     systemProperty("dial.shots", layout.buildDirectory.dir("shots").get().asFile.path)
-    listOf("dial.clips", "dial.only").forEach { k -> providers.gradleProperty(k).orNull?.let { systemProperty(k, it) } }
+    listOf("dial.clips", "dial.only", "dial.same").forEach { k -> providers.gradleProperty(k).orNull?.let { systemProperty(k, it) } }
     maxHeapSize = "3g"
     testLogging { showStandardStreams = true }
 }

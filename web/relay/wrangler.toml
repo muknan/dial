@@ -1,0 +1,8 @@
+name = "dial-relay"
+main = "worker.js"
+# From this date on, a worker may use ports other than 80 and 443, which most providers need.
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[observability]
+enabled = false

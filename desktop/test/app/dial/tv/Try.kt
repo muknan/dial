@@ -2,6 +2,7 @@ package app.dial.tv
 
 import app.dial.tv.core.Region
 import app.dial.tv.data.Login
+import app.dial.tv.device.NearClock
 import app.dial.tv.device.OnlyOne
 import kotlinx.coroutines.launch
 import java.io.File
@@ -20,6 +21,7 @@ fun main(args: Array<String>) {
     } }
     val end = System.currentTimeMillis() + 30_000
     while (app.library.prefs.guideAt == 0L && System.currentTimeMillis() < end) Thread.sleep(50)
+    if (args[0] == "screen") { screen(app, home, File(args[1]).parentFile); provider.stop(); Runtime.getRuntime().halt(0) }
     if (args[0] == "inside") { inside(app, home, File(args[1]).parentFile); provider.stop(); Runtime.getRuntime().halt(0) }
     app.engine.release(); app.library.db.close()
     val p = ProcessBuilder(args[0]).apply { environment()["JAVA_TOOL_OPTIONS"] = "-Ddial.home=${home.path.replace('\\', '/')}"; redirectErrorStream(true); redirectOutput(File(args[1], "try.log")) }.start()
@@ -52,5 +54,26 @@ private fun inside(app: DialPc, home: File, out: File) {
     click(.041f, .41f); Thread.sleep(1000); click(.114f, .182f); Thread.sleep(800); click(.39f, .08f); Thread.sleep(4000); say("corner")
     click(.838f, .222f); Thread.sleep(4500); say("window")
     SwingUtilities.invokeAndWait { w.extendedState = java.awt.Frame.MAXIMIZED_BOTH }; Thread.sleep(2000); say("whole")
+    app.engine.release()
+}
+
+/** Full screen and back, from a normal window and from a maximised one, as Windows itself sees it. */
+private fun screen(app: DialPc, home: File, out: File) {
+    kotlin.concurrent.thread { window(app, OnlyOne(home)) }
+    fun win() = java.awt.Window.getWindows().firstOrNull { it.isShowing } as? java.awt.Frame
+    while (win() == null) Thread.sleep(100)
+    val w = win()!!; Thread.sleep(3000)
+    fun say(label: String) = ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", File(out, "winstate.ps1").path, "${ProcessHandle.current().pid()}", label).inheritIO().start().waitFor()
+    fun wide() { SwingUtilities.invokeAndWait { app.ui.window!!.let { it.wide(!it.wide) } }; Thread.sleep(1200) }
+    fun shot(name: String) = ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", File(out, "shot.ps1").path, "${ProcessHandle.current().pid()}", File(out, "$name.png").path).inheritIO().start().waitFor()
+    say("window"); wide(); say("full screen from a window"); wide(); say("back")
+    SwingUtilities.invokeAndWait { w.extendedState = java.awt.Frame.MAXIMIZED_BOTH }; Thread.sleep(1200); say("maximised"); wide(); say("full screen from maximised"); shot("full"); wide(); shot("maxed"); say("back to maximised")
+    wide(); say("full screen again")
+    SwingUtilities.invokeAndWait { w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }; Thread.sleep(1500); say("closed")
+    val tray = java.awt.SystemTray.getSystemTray().trayIcons; println("near the clock: rect ${tray.size} icon, window showing ${w.isShowing}")
+    SwingUtilities.invokeAndWait { val m = NearClock({}, {}).choices(); m.show(w.takeIf { it.isShowing } ?: javax.swing.JFrame().apply { isUndecorated = true; setSize(1, 1); isVisible = true }, 0, 0); m.selectionModel.selectedIndex = 0; (m.getComponent(0) as javax.swing.JMenuItem).model.isArmed = true
+        val b = java.awt.image.BufferedImage(m.width * 2, m.height * 2, 1); b.createGraphics().apply { scale(2.0, 2.0); m.paint(this) }; javax.imageio.ImageIO.write(b, "png", File(out, "tray-menu.png")); m.isVisible = false }
+    SwingUtilities.invokeAndWait { tray.first().actionListeners.first().actionPerformed(java.awt.event.ActionEvent(tray.first(), 0, "")) }; Thread.sleep(1500); say("opened again")
+    println("rect: icons now ${java.awt.SystemTray.getSystemTray().trayIcons.size}, saved maximised ${app.store.bool("windowMax")}, size ${app.store.text("window")}")
     app.engine.release()
 }

@@ -189,8 +189,8 @@ class LibraryTest {
     }
 
     @Test fun `games are games`() {
-        for (t in listOf("NHL Hockey: Canadiens at Bruins", "Arsenal v Chelsea", "College Football", "UFC 311: Prelims", "World Juniors: Canada vs. Sweden", "Formula 1 Grand Prix")) assertTrue(t, Library.isGame(t))
-        for (t in listOf("Baseball's Seasons", "SportsCentre", "NHL on the Fly", "Hockey Central", "Classic Curling: 2009 Brier", "The Golf Show", "Breakfast at Wimbledon Highlights")) assertFalse(t, Library.isGame(t))
+        for (t in listOf("NHL Hockey: Canadiens at Bruins", "Arsenal v Chelsea", "College Football", "UFC 311: Prelims", "World Juniors: Canada vs. Sweden", "Formula 1 Grand Prix")) assertTrue(t, app.dial.tv.core.Games.isOne(t))
+        for (t in listOf("Baseball's Seasons", "SportsCentre", "NHL on the Fly", "Hockey Central", "Classic Curling: 2009 Brier", "The Golf Show", "Breakfast at Wimbledon Highlights")) assertFalse(t, app.dial.tv.core.Games.isOne(t))
     }
 
     @Test fun `not working moves on, says so and comes round again`() {

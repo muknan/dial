@@ -42,8 +42,8 @@ object Logos {
 
     /** American stations that Canadian cable carries under their own name. */
     private val called = mapOf("ktlalosangeles" to "ktla", "wpixnewyork" to "wpix", "wgnchicago" to "wgn", "cbsboston" to "wbz")
-    private val brackets = Regex("\\([^)]*\\)|\\[[^]]*]")
-    private val sides = Regex("(?i)\\b(east|west|hd|canada|english|french|toronto|alternate)\\b")
+    private val brackets = Regex("\\([^)]*\\)|\\[[^\\]]*\\]")
+    private val sides = Regex("\\b(east|west|hd|canada|english|french|toronto|alternate)\\b", RegexOption.IGNORE_CASE)
 
     /** A logo made for exactly this channel, or "". */
     fun exact(name: String, place: String, station: Station? = null): String {
@@ -66,7 +66,7 @@ object Logos {
         return ""
     }
 
-    private val flag = Regex("(?i)flag|(^|[/_-])(canada|usa|uk|england|quebec|united[-_ ](states|kingdom))([-_]?\\d*)\\.(png|jpe?g|svg|webp)")
+    private val flag = Regex("flag|(^|[/_-])(canada|usa|uk|england|quebec|united[-_ ](states|kingdom))([-_]?\\d*)\\.(png|jpe?g|svg|webp)", RegexOption.IGNORE_CASE)
 
     /** The provider's pictures that can't be trusted: flags, and any picture worn by three or more different brands. */
     fun standIns(used: Sequence<Pair<String, String>>): Set<String> {

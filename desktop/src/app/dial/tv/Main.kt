@@ -3,6 +3,8 @@ package app.dial.tv
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.window.WindowPosition
+import app.dial.tv.device.FullScreen
+import app.dial.tv.device.NearClock
 import app.dial.tv.device.OnlyOne
 import app.dial.tv.device.darkFrame
 import app.dial.tv.device.darkInside
@@ -181,18 +183,33 @@ fun window(app: DialPc, only: OnlyOne) {
         val was = remember { lastPlace(app.store.text("window")) }
         val window = rememberWindowState(if (app.store.bool("windowMax") == true) WindowPlacement.Maximized else WindowPlacement.Floating,
             position = if (was == null) WindowPosition(Alignment.Center) else WindowPosition(was.x.dp, was.y.dp), size = if (was == null) DpSize(1280.dp, 780.dp) else DpSize(was.width.dp, was.height.dp))
-        var before by remember { mutableStateOf(WindowPlacement.Floating) }; var open by remember { mutableStateOf(true) }
-        val desk = remember { Desk(app, { window.placement == WindowPlacement.Fullscreen }) { on -> if (on) { before = window.placement; window.placement = WindowPlacement.Fullscreen } else window.placement = before } }
+        var open by remember { mutableStateOf(true) }; var wide by remember { mutableStateOf<FullScreen?>(null) }; var shut by remember { mutableStateOf(0L) }
+        val desk = remember { Desk(app, { wide?.on == true }) { wide?.set(it) } }
+        val prefs = app.library.prefs
+        fun reopen() { val away = System.currentTimeMillis() - shut; if (!open) { open = true; app.ui.returned(away) }; window.isMinimized = false; wide?.front() }
+        lateinit var clock: NearClock
         // Gone at once for the viewer; the place in a movie is still being written down.
-        fun close() { open = false; app.playback.stop(); app.scope.launch { delay(500); app.engine.release(); exitApplication() } }
+        fun quit() { open = false; clock.hide(); app.playback.stop(); app.scope.launch { delay(500); app.engine.release(); exitApplication() } }
+        clock = remember { NearClock(::reopen, ::quit) }
+        /** Closing stops what's playing, so the provider's stream is free, and leaves Dial beside the clock. */
+        fun close() {
+            wide?.set(false)
+            if (!prefs.staysOpen || !clock.show()) return quit()
+            app.playback.stop(); app.ui.ask(null); open = false; shut = System.currentTimeMillis()
+            if (app.store.bool("toldNearClock") != true) { app.store.put("toldNearClock", true); clock.say("Dial is still on", "Click its icon near the clock to open it. Right-click the icon to quit.") }
+        }
+        // With the window closed, a reminder shows up where Windows shows its own.
+        LaunchedEffect(Unit) { snapshotFlow { app.ui.panel?.takeIf { it.closesIn > 0 && !open } }.collectLatest { p -> if (p != null) clock.say(p.title, p.say) } }
+        LaunchedEffect(open) { if (open) clock.hide() }
         Window(::close, window, visible = open, title = "Dial", onPreviewKeyEvent = desk::before, onKeyEvent = desk::after) {
-            remember { this.window.apply { minimumSize = Dimension(900, 580); iconImages = listOf(16, 20, 24, 32, 48, 64, 128, 256).map(::mark); darkInside(this) } }
+            remember { wide = FullScreen(this.window); this.window.apply { minimumSize = Dimension(900, 580); iconImages = listOf(16, 20, 24, 32, 48, 64, 128, 256).map(::mark); darkInside(this) } }
             LaunchedEffect(Unit) { darkFrame(this@Window.window); darkInside(this@Window.window) }
-            LaunchedEffect(Unit) { while (true) { delay(600); if (withContext(Dispatchers.IO) { only.called() }) { window.isMinimized = false; this@Window.window.toFront(); this@Window.window.requestFocus() } } }
+            LaunchedEffect(Unit) { while (true) { delay(600); if (withContext(Dispatchers.IO) { only.called() }) reopen() } }
             LaunchedEffect(Unit) {
                 snapshotFlow { Triple(window.placement, window.position, window.size) }.drop(1).collectLatest { (how, at, size) ->
                     delay(600)
-                    if (how != WindowPlacement.Fullscreen) app.store.put("windowMax", how == WindowPlacement.Maximized)
+                    if (wide?.on == true || !open) return@collectLatest
+                    app.store.put("windowMax", how == WindowPlacement.Maximized)
                     if (how == WindowPlacement.Floating && at.isSpecified && !window.isMinimized) app.store.put("window", listOf(at.x, at.y, size.width, size.height).joinToString(",") { "${it.value.toInt()}" })
                 }
             }

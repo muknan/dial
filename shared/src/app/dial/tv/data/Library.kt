@@ -18,6 +18,8 @@ import app.dial.tv.core.Places
 import app.dial.tv.core.Quality
 import app.dial.tv.core.RawChannel
 import app.dial.tv.core.Source
+import app.dial.tv.core.Games
+import app.dial.tv.core.Shelves
 import app.dial.tv.core.Topic
 import app.dial.tv.core.spread
 import kotlinx.coroutines.CancellationException
@@ -33,7 +35,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.time.LocalDate
 import kotlin.math.abs
 
 /** What a refresh is doing right now, in words; null when idle. */
@@ -285,7 +286,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             if (cats.isEmpty()) { db.replaceTitles(kind, emptyList(), emptyList()); return@io }
 
             val found = LinkedHashMap<String, ArrayList<Db.Found>>()
-            val ids = cats.mapValues { shelfId(it.value) }
+            val ids = cats.mapValues { Shelves.id(it.value) }
             val batch = ArrayList<RawTitle>(BATCH)
             fun read(r: RawTitle): Pair<String, Db.Found>? {
                 if (Names.isDivider(r.name)) return null
@@ -306,33 +307,12 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
             for (k in found.keys.filter { ':' !in it }) byName[k]?.singleOrNull()?.let { full -> found.getValue(full) += found.remove(k)!! }
             for (v in found.values) v.sortWith(compareBy<Db.Found> { rank[it.place] ?: 99 }.thenByDescending { it.parsed.quality.height })
 
-            val shelves = order.distinctBy(::shelfId).map { Shelf(shelfId(it), it.name, if (it.place == "EN") Places.ANY else it.place!!, 0) }
+            val shelves = order.distinctBy(Shelves::id).map { Shelf(Shelves.id(it), it.name, if (it.place == "EN") Places.ANY else it.place!!, 0) }
             val twice = shelves.groupBy { it.name }.filterValues { it.size > 1 }.keys
             val named = shelves.map { if (it.place != Places.ANY && (it.name in twice || it.name == "General")) it.copy(name = "${it.name} (${Places.named(it.place)})") else it }
-            timed("Saving ${found.size} titles") { db.replaceTitles(kind, named.sortedWith(compareBy({ shelfRank(it.name) }, { rank[it.place] ?: 99 })), found.values, named.filter { elsewhere.containsMatchIn(it.name) }.mapTo(HashSet()) { it.id }) }
+            timed("Saving ${found.size} titles") { db.replaceTitles(kind, named.sortedWith(compareBy({ Shelves.rank(it.name) }, { rank[it.place] ?: 99 })), found.values, named.filter { Shelves.elsewhere(it.name) }.mapTo(HashSet()) { it.id }) }
         }
         loadShelves()
-    }
-
-    /** English and "any language" copies of a shelf are one shelf, and so are "New Release" and "New Releases". */
-    private fun shelfId(p: Parsed) = "${if (p.place == "EN") Places.ANY else p.place}:${p.key.removeSuffix("s")}"
-
-    private val yearIn = Regex("20\\d\\d")
-    private val shelfGroups = listOf("new release|latest|box office", "christmas|xmas", "20\\d\\d", "netflix", "amazon|prime", "disney", "apple", "hbo|\\bmax\\b|crave", "hulu|paramount|peacock",
-        "action", "comedy", "thriller|crime|myster", "drama", "horror", "sci", "romance", "kids|animat|family|cartoon", "docu").map { Regex(it, RegexOption.IGNORE_CASE) }
-    /** Shelves for viewers in other countries stay, at the end. */
-    private val elsewhere = Regex("nordic|dansk|danish|swed|norw|finn|suomi|turk|tabii|viaplay|south africa|showmax|arab|polsk|polish|german|deutsch|dutch|greek|albania|ex-?yu|balkan|roman|hungar|czech|israel|persian|somali", RegexOption.IGNORE_CASE)
-    private fun shelfRank(name: String): Int {
-        if (name.contains("replay", true)) return 999
-        if (elsewhere.containsMatchIn(name)) return 700
-        val i = shelfGroups.indexOfFirst { it.containsMatchIn(name) }
-        val today = LocalDate.now()
-        return when {
-            i == 1 -> if (today.monthValue == 12) 10 else 998
-            i == 2 -> 20 + (today.year - yearIn.findAll(name).maxOf { it.value.toInt() }).coerceIn(0, 40)
-            i < 0 -> 500
-            else -> i * 100 / 10 + if (i == 0) 0 else 60
-        }
     }
 
     fun refreshGuide() {
@@ -494,7 +474,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     fun sportNow(): List<Match> {
         val t = clock(); val v = visible
         val onChannels = v.asSequence().filter { it.topic == Topic.SPORTS }
-            .mapNotNull { c -> nowOn(c, t)?.takeIf { isGame(it.title) }?.let { Match(c, it) } }.distinctBy { it.programme!!.title }.take(16).toList()
+            .mapNotNull { c -> nowOn(c, t)?.takeIf { Games.isOne(it.title) }?.let { Match(c, it) } }.distinctBy { it.programme!!.title }.take(16).toList()
         return onChannels + v.filter { it.isEvent && it.liveAt(t) }.sortedBy { c -> prefs.places.indexOf(c.place).let { if (it < 0) 9 else it } }.take(24 - onChannels.size)
             .map { Match(it, null) }
     }
@@ -512,14 +492,5 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
                 (if (url.substringAfterLast('/') == t.poster.substringAfterLast('/')) "" else url).also { db.saveCover(key, it, clock()) }
             } catch (e: ProviderError) { Journal.d("No wide picture: ${e.say}"); "" }
         }
-    }
-
-    companion object {
-        private val i = RegexOption.IGNORE_CASE
-        private val pair = Regex("\\S (vs?\\.?|@|at) \\S", i)
-        private val sport = Regex("\\b(hockey|basketball|football|baseball|soccer|curling|tennis|golf|rugby|cricket|lacrosse|volleyball)\\s*$", i)
-        private val meet = Regex("\\b(grand prix|qualifying|playoffs?|semi-?finals?|quarter-?finals?|world (cup|juniors|championships?)|ufc (\\d+|fight night)|wwe (raw|smackdown)|pga tour|monday night raw|smackdown|stanley cup|super bowl|grey cup|brier|scotties)\\b", i)
-        private val notGame = Regex("sportscentre|central\\b|highlights?|classics?|replay|tonight|talk|\\bshow\\b|rewind|best of|countdown|recap|poker|pre-?game|post-?game|magazine|documentary|season in review|preview|encore", i)
-        fun isGame(title: String) = (pair.containsMatchIn(title) || sport.containsMatchIn(title) || meet.containsMatchIn(title)) && !notGame.containsMatchIn(title)
     }
 }
