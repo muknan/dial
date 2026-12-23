@@ -33,6 +33,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Everything the TV, Windows and phone apps have in common.
+    sourceSets.getByName("main") { kotlin.directories += "../shared/src"; assets.directories += "../shared/assets" }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -68,6 +70,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.test:core:1.7.0")

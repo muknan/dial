@@ -1,7 +1,10 @@
 package app.dial.tv.ui
 
-import android.view.KeyEvent
-import androidx.activity.compose.BackHandler
+import app.dial.tv.device.OnBack
+import app.dial.tv.device.Press
+import app.dial.tv.device.first
+import app.dial.tv.device.press
+import app.dial.tv.device.typed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -92,7 +95,7 @@ fun PlayerScreen() {
     LaunchedEffect(play.channel?.key, (play.item as? Item.Show)?.index) { if (over != Over.LIST) over = Over.BAR; seekTo = -1 }
     // The movie ended or the sleep timer ran out: nothing is left to watch here.
     LaunchedEffect(play.item == null) { if (play.item == null) ui.exitFull() }
-    BackHandler(ui.panel == null && (digits.isNotEmpty() || over == Over.LIST || over == Over.CONTROLS)) { digits = ""; over = Over.NONE }
+    OnBack(ui.panel == null && (digits.isNotEmpty() || over == Over.LIST || over == Over.CONTROLS)) { digits = ""; over = Over.NONE }
     LaunchedEffect(digits) { if (digits.isNotEmpty()) { delay(1600); digits.toIntOrNull()?.let(ui::byNumber); digits = "" } }
     LaunchedEffect(seekTo) { if (seekTo >= 0) { delay(450); play.seek(seekTo); seekTo = -1; seekRun = 0 } }
     LaunchedEffect(Unit) { if (!lib.prefs.seenPlayerHint && live) { delay(1200); ui.say("Up and down change the channel. Left shows the list, OK shows more."); lib.prefs.seenPlayerHint = true } }
@@ -104,34 +107,35 @@ fun PlayerScreen() {
     }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-        val k = e.key.nativeKeyCode; val down = e.type == KeyEventType.KeyDown; val first = e.nativeKeyEvent.repeatCount == 0
+        val k = e.press; val down = e.type == KeyEventType.KeyDown; val first = e.first
         touch++
         // Keys that mean the same thing whatever is showing.
         when (k) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { if (down && live) { over = Over.BAR; ui.step(1) }; return@onPreviewKeyEvent live }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { if (down && live) { over = Over.BAR; ui.step(-1) }; return@onPreviewKeyEvent live }
-            KeyEvent.KEYCODE_LAST_CHANNEL -> { if (down && first) ui.lastChannel(); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (down && first) { play.togglePause(); over = Over.BAR }; return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down && play.paused) play.togglePause(); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down && !play.paused) { play.togglePause(); over = Over.BAR }; return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_STOP -> { if (down) ui.exitFull(); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down && !live) nudge(1); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down && !live) nudge(-1); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down && first) if (live) ui.step(1) else play.next(); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (down && first) if (live) ui.step(-1) else play.previous(); return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_INFO -> { if (down && first) over = if (over == Over.NONE) Over.BAR else Over.NONE; return@onPreviewKeyEvent true }
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> { if (down && first) over = Over.CONTROLS; return@onPreviewKeyEvent true }
-            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> if (live) { if (down && first && digits.length < 5) digits += (k - KeyEvent.KEYCODE_0); return@onPreviewKeyEvent true }
+            Press.CHANNEL_UP -> { if (down && live) { over = Over.BAR; ui.step(1) }; return@onPreviewKeyEvent live }
+            Press.CHANNEL_DOWN -> { if (down && live) { over = Over.BAR; ui.step(-1) }; return@onPreviewKeyEvent live }
+            Press.LAST_CHANNEL -> { if (down && first) ui.lastChannel(); return@onPreviewKeyEvent true }
+            Press.PLAY_PAUSE -> { if (down && first) { play.togglePause(); over = Over.BAR }; return@onPreviewKeyEvent true }
+            Press.PLAY -> { if (down && play.paused) play.togglePause(); return@onPreviewKeyEvent true }
+            Press.PAUSE -> { if (down && !play.paused) { play.togglePause(); over = Over.BAR }; return@onPreviewKeyEvent true }
+            Press.STOP -> { if (down) ui.exitFull(); return@onPreviewKeyEvent true }
+            Press.FORWARD -> { if (down && !live) nudge(1); return@onPreviewKeyEvent true }
+            Press.REWIND -> { if (down && !live) nudge(-1); return@onPreviewKeyEvent true }
+            Press.NEXT -> { if (down && first) if (live) ui.step(1) else play.next(); return@onPreviewKeyEvent true }
+            Press.PREVIOUS -> { if (down && first) if (live) ui.step(-1) else play.previous(); return@onPreviewKeyEvent true }
+            Press.INFO -> { if (down && first) over = if (over == Over.NONE) Over.BAR else Over.NONE; return@onPreviewKeyEvent true }
+            Press.MENU -> { if (down && first) over = Over.CONTROLS; return@onPreviewKeyEvent true }
+            Press.DIGIT -> if (live) { if (down && first && digits.length < 5) digits += e.typed; return@onPreviewKeyEvent true }
+            else -> {}
         }
         // A channel that won't play is left the same way as any other.
-        if (failed && live && over != Over.LIST && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)) { if (down) { over = Over.BAR; ui.step(if (k == KeyEvent.KEYCODE_DPAD_UP) 1 else -1) }; return@onPreviewKeyEvent true }
+        if (failed && live && over != Over.LIST && (k == Press.UP || k == Press.DOWN)) { if (down) { over = Over.BAR; ui.step(if (k == Press.UP) 1 else -1) }; return@onPreviewKeyEvent true }
         if (over == Over.CONTROLS || over == Over.LIST || failed) return@onPreviewKeyEvent false
         when (k) {
-            KeyEvent.KEYCODE_DPAD_UP -> { if (down) if (live) { over = Over.BAR; ui.step(1) } else over = Over.CONTROLS; true }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) if (live) { over = Over.BAR; ui.step(-1) } else over = Over.CONTROLS; true }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { if (down) if (live) { if (first) over = Over.LIST } else nudge(-1); true }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) if (live) over = Over.BAR else nudge(1); true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+            Press.UP -> { if (down) if (live) { over = Over.BAR; ui.step(1) } else over = Over.CONTROLS; true }
+            Press.DOWN -> { if (down) if (live) { over = Over.BAR; ui.step(-1) } else over = Over.CONTROLS; true }
+            Press.LEFT -> { if (down) if (live) { if (first) over = Over.LIST } else nudge(-1); true }
+            Press.RIGHT -> { if (down) if (live) over = Over.BAR else nudge(1); true }
+            Press.OK -> {
                 // On the key-up: the controls that appear must not also take this same press.
                 if (!down) when {
                     digits.isNotEmpty() -> { digits.toIntOrNull()?.let(ui::byNumber); digits = "" }

@@ -1,6 +1,7 @@
 package app.dial.tv.setup
 
-import android.graphics.Bitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import app.dial.tv.device.imageOf
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -85,10 +86,10 @@ class PhoneSetup(private val scope: CoroutineScope, private val submit: suspend 
                 .filterIsInstance<Inet4Address>().firstOrNull { it.isSiteLocalAddress }?.hostAddress
         }.getOrNull()
 
-        fun qr(text: String, size: Int = 512): Bitmap {
+        fun qr(text: String, size: Int = 512): ImageBitmap {
             val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
             val px = IntArray(size * size) { if (m.get(it % size, it / size)) 0xFF0C0E12.toInt() else 0xFFF4F1EA.toInt() }
-            return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+            return imageOf(px, size, size)
         }
     }
 }

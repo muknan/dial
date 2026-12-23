@@ -1,5 +1,7 @@
 package app.dial.tv
 
+import app.dial.tv.data.AndroidSql
+import app.dial.tv.data.AndroidStore
 import androidx.test.core.app.ApplicationProvider
 import app.dial.tv.data.Programme
 import app.dial.tv.core.Region
@@ -84,7 +86,7 @@ class LibraryTest {
     private lateinit var lib: Library
     private var clock = provider.now
 
-    private fun library(): Library { val c = ApplicationProvider.getApplicationContext<android.app.Application>(); return Library(Prefs(c, PlainVault), Db(c), OkHttpClient(), scope) { clock } }
+    private fun library(): Library { val c = ApplicationProvider.getApplicationContext<android.app.Application>(); return Library(Prefs(AndroidStore(c), PlainVault), Db(AndroidSql(c)), OkHttpClient(), scope) { clock } }
 
     @Before fun setUp() { TimeZone.setDefault(TimeZone.getTimeZone("America/Halifax")); lib = library() }
     @After fun tearDown() { scope.cancel(); lib.db.close(); provider.stop() }

@@ -1,7 +1,11 @@
 package app.dial.tv.ui
 
-import coil3.request.allowHardware
-import android.view.KeyEvent.KEYCODE_MENU
+import app.dial.tv.device.Press
+import app.dial.tv.device.first
+import app.dial.tv.device.held
+import app.dial.tv.device.press as meaning
+import app.dial.tv.device.argb
+import app.dial.tv.device.readable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -145,12 +149,11 @@ fun Modifier.press(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier 
     val long by rememberUpdatedState(onLong)
     var down by remember { mutableStateOf(false) }
     onKeyEvent { e ->
-        if (e.key.nativeKeyCode == KEYCODE_MENU && long != null) { if (e.type == KeyEventType.KeyUp) long?.invoke(); return@onKeyEvent true }
+        if (e.meaning == Press.MENU && long != null) { if (e.type == KeyEventType.KeyUp) long?.invoke(); return@onKeyEvent true }
         if (e.key !in okKeys) return@onKeyEvent false
-        val repeat = e.nativeKeyEvent.repeatCount
         when {
-            e.type == KeyEventType.KeyDown && repeat == 0 -> down = true
-            e.type == KeyEventType.KeyDown && down && long != null && (e.nativeKeyEvent.isLongPress || e.nativeKeyEvent.eventTime - e.nativeKeyEvent.downTime >= 450) -> { down = false; long?.invoke() }
+            e.type == KeyEventType.KeyDown && e.first -> down = true
+            e.type == KeyEventType.KeyDown && down && long != null && e.held -> { down = false; long?.invoke() }
             e.type == KeyEventType.KeyUp && down -> { down = false; click() }
         }
         true
@@ -210,11 +213,11 @@ fun Line(fraction: Float, modifier: Modifier = Modifier, height: Dp = 3.dp, colo
 
 /** Logos drawn in black or navy vanish on a dark tile; these get a light one. Remembered per picture. */
 private val darkLogos = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-private fun isDark(b: android.graphics.Bitmap): Boolean {
+private fun isDark(b: coil3.BitmapImage): Boolean {
     var light = 0f; var n = 0; var clear = 0
     for (y in 1..22) for (x in 1..22) {
-        val c = b.getPixel(x * (b.width - 1) / 23, y * (b.height - 1) / 23)
-        if (android.graphics.Color.alpha(c) < 128) clear++ else { light += (0.3f * android.graphics.Color.red(c) + 0.59f * android.graphics.Color.green(c) + 0.11f * android.graphics.Color.blue(c)) / 255; n++ }
+        val c = Color(b.argb(x * (b.width - 1) / 23, y * (b.height - 1) / 23))
+        if (c.alpha < .5f) clear++ else { light += 0.3f * c.red + 0.59f * c.green + 0.11f * c.blue; n++ }
     }
     return clear > 40 && n > 0 && light / n < .3f
 }
@@ -228,8 +231,8 @@ fun Logo(url: String, name: String, modifier: Modifier = Modifier, focused: Bool
         if (!ok) Txt(if (size >= 14.sp && name.length <= 24) name else initials(name), Modifier.padding(horizontal = inset), style = Type.small, color = Ink.soft, weight = FontWeight.Bold, size = size, align = TextAlign.Center, lines = if (size >= 14.sp) 3 else 1)
         if (url.isNotBlank()) {
             val context = coil3.compose.LocalPlatformContext.current
-            AsyncImage(remember(url) { coil3.request.ImageRequest.Builder(context).data(url).allowHardware(false).build() }, null, Modifier.fillMaxSize().padding(inset), contentScale = ContentScale.Fit, onState = { s ->
-                if (s is AsyncImagePainter.State.Success) { (s.result.image as? coil3.BitmapImage)?.bitmap?.let { b -> dark = darkLogos.getOrPut(url) { isDark(b) } }; ok = true } else ok = false
+            AsyncImage(remember(url) { coil3.request.ImageRequest.Builder(context).data(url).readable().build() }, null, Modifier.fillMaxSize().padding(inset), contentScale = ContentScale.Fit, onState = { s ->
+                if (s is AsyncImagePainter.State.Success) { (s.result.image as? coil3.BitmapImage)?.let { b -> dark = darkLogos.getOrPut(url) { isDark(b) } }; ok = true } else ok = false
             })
         }
     }

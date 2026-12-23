@@ -1,5 +1,6 @@
 package app.dial.tv.player
 
+import app.dial.tv.device.Device
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -242,7 +243,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
     override fun failed(why: Failure) {
         watchdog?.cancel()
         if (item == null || queue.isEmpty()) return
-        if (why.offline || !online()) return fail("The TV isn't connected to the internet.")
+        if (why.offline || !online()) return fail("The ${Device.kind} isn't connected to the internet.")
         if (!isLive) resumeAt = maxOf(resumeAt, position - before)
         // It was playing a moment ago: reconnect to the same stream before giving up on it.
         if (started && !why.decoder) return hiccup()
@@ -259,7 +260,7 @@ class Playback(private val library: Library, val engine: Engine, private val sco
             connect()
         } else fail(when {
             refused && library.prefs.connections in 1..2 -> "Your provider refused this stream. Your plan allows ${if (library.prefs.connections == 1) "one stream" else "${library.prefs.connections} streams"} at a time, so check nothing else is playing."
-            why.decoder -> "This TV can't play the format of this stream."
+            why.decoder -> "This ${Device.kind} can't play the format of this stream."
             isLive && queue.size > 1 -> "None of this channel's ${queue.size} streams are working right now."
             isLive -> "This channel isn't working right now."
             item is Item.CatchUp && why.missing -> "Your provider has no recording of this programme."

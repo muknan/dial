@@ -1,6 +1,6 @@
 package app.dial.tv.data
 
-import android.util.Log
+import app.dial.tv.device.Journal
 import app.dial.tv.core.Channel
 import app.dial.tv.core.Names
 import app.dial.tv.core.Topic
@@ -54,7 +54,7 @@ class Covers(private val db: Db, private val http: OkHttpClient, private val web
         val saved = db.cover(key)
         val url = if (saved != null && clock() - saved.second < (if (saved.first.isEmpty()) 14 else 90) * 86_400_000L) saved.first else oneAtATime.withLock {
             // The database asks for no more than two questions a second.
-            try { ask(name, key).also { db.saveCover(key, it, clock()); delay(550) } } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.d("Dial", "No picture: ${e.message}"); delay(550); return@withLock "" }
+            try { ask(name, key).also { db.saveCover(key, it, clock()); delay(550) } } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.d("No picture: ${e.message}"); delay(550); return@withLock "" }
         }
         Cover(url).also { known[id(p)] = it }
     }

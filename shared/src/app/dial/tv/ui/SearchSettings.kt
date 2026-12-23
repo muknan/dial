@@ -1,9 +1,11 @@
 package app.dial.tv.ui
 
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import app.dial.tv.device.Device
+import app.dial.tv.device.OnBack
+import app.dial.tv.device.Press
+import app.dial.tv.device.press
+import app.dial.tv.device.rememberVoice
+import app.dial.tv.device.typed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -40,10 +42,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import app.dial.tv.BuildConfig
 import app.dial.tv.core.Channel
 import app.dial.tv.core.Places
 import app.dial.tv.core.Region
@@ -83,20 +83,17 @@ fun SearchPage() {
         found = withContext(Dispatchers.Default) { Results(lib.findChannels(q), lib.matches(q).filter { it.programme != null }.take(20), lib.db.findTitles(Kind.MOVIE, q, 30), lib.db.findTitles(Kind.SHOW, q, 30)) }; asked = q
     }
     LaunchedEffect(refocus) { if (ui.panel == null) { if (query.trim() == asked && found?.place(at) != null) back.grab() else first.grab() } }
-    val context = LocalContext.current
-    val voice = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a channel, team, movie or show") }
-    val canSpeak = remember { voice.resolveActivity(context.packageManager) != null }
-    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { ui.query = it } }
+    val speak = rememberVoice("Say a channel, team, movie or show") { ui.query = it }
 
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = edgeY).onPreviewKeyEvent { e ->
         // A real keyboard or a phone remote types straight into the search.
-        val c = e.nativeKeyEvent.unicodeChar.toChar()
-        if (e.type == KeyEventType.KeyDown && (c.isLetterOrDigit())) { ui.query += c; true } else if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DEL) { ui.query = ui.query.dropLast(1); true } else false
+        val c = e.typed
+        if (e.type == KeyEventType.KeyDown && (c.isLetterOrDigit())) { ui.query += c; true } else if (e.type == KeyEventType.KeyDown && e.press == Press.ERASE) { ui.query = ui.query.dropLast(1); true } else false
     }) {
         Column(Modifier.width(248.dp).onFocusChanged { if (it.hasFocus) on(null) }.focusGroup()) {
             Box(Modifier.fillMaxWidth().height(44.dp).clip(round).background(Ink.sheet).padding(horizontal = 14.dp), Alignment.CenterStart) { Txt(query.ifEmpty { "Channel, team, movie or show" }, style = Type.item, color = if (query.isEmpty()) Ink.faint else Ink.text) }
             Spacer(Modifier.height(12.dp))
-            if (canSpeak) { Btn("Speak", { runCatching { listen.launch(voice) }.onFailure { ui.say("Voice search isn't available on this TV.") } }, icon = Icons2.Mic); Spacer(Modifier.height(10.dp)) }
+            if (speak != null) { Btn("Speak", { runCatching { speak() }.onFailure { ui.say("Voice search isn't available on this ${Device.kind}.") } }, icon = Icons2.Mic); Spacer(Modifier.height(10.dp)) }
             Keys(first, { ui.query += it }, { ui.query = ui.query.dropLast(1) }, { ui.query = "" })
             Spacer(Modifier.height(14.dp))
             if (query.trim().length >= 3) {
@@ -177,7 +174,7 @@ private class Setting(val id: String, val label: String, val value: String = "",
 fun SettingsPage() {
     val ui = LocalUi.current; val lib = ui.lib; val p = lib.prefs; val refocus = LocalRefocus.current
     var countries by remember { mutableStateOf(false) }
-    if (countries) { Countries(first = false) { countries = false; ui.say("Your channels are sorted again.") }; androidx.activity.compose.BackHandler { countries = false }; return }
+    if (countries) { Countries(first = false) { countries = false; ui.say("Your channels are sorted again.") }; OnBack { countries = false }; return }
     fun onOff(b: Boolean) = if (b) "On" else "Off"
     fun <T> pick(title: String, say: String, options: List<Pair<T, String>>, now: T, set: (T) -> Unit) = ui.ask(Panel(title, say, options.map { (v, l) -> Choice(l, chosen = v == now) { set(v) } }))
     fun resort(then: () -> Unit) { then(); lib.refreshInBackground() }
@@ -201,9 +198,9 @@ fun SettingsPage() {
         add(Setting("large", "Larger text", onOff(p.largeText), "Makes everything on screen a little bigger.", "Screen and help") { p.largeText = !p.largeText })
         add(Setting("remote", "How the remote works", "", "What each button does in Dial.") { ui.open(Page.Remote) })
         add(Setting("pictures", "Pictures for what's on", onOff(p.webPictures), "Looks up the name of a show on TVmaze, a free TV database, when your provider has no picture for it.") { p.webPictures = !p.webPictures; lib.covers.forget() })
-        add(Setting("tvhome", "Show on the TV's home screen", onOff(p.onTvHome), "Your channels and what you're halfway through, outside Dial.") { p.onTvHome = !p.onTvHome })
+        add(Setting("tvhome", "Show on the ${Device.kind}'s home screen", onOff(p.onTvHome), "Your channels and what you're halfway through, outside Dial.") { p.onTvHome = !p.onTvHome })
         add(Setting("start", "When Dial opens", if (p.startOnLastChannel) "Last channel" else "Home", section = "Guide and start") { p.startOnLastChannel = !p.startOnLastChannel })
-        add(Setting("shift", "Guide times", if (p.guideShift == 0) "As sent by your provider" else "%+.1f hours".format(p.guideShift / 60f).replace(".0", ""), "Fix a guide that runs early or late. The TV's own time is ${clock(lib.now)}.") {
+        add(Setting("shift", "Guide times", if (p.guideShift == 0) "As sent by your provider" else "%+.1f hours".format(p.guideShift / 60f).replace(".0", ""), "Fix a guide that runs early or late. The ${Device.kind}'s own time is ${clock(lib.now)}.") {
             pick("Guide times", "If a 7:00 show is listed at 6:00, choose +1 hour.", (-8..8).map { it * 60 to if (it == 0) "As sent by your provider" else "%+d %s".format(it, if (it == 1 || it == -1) "hour" else "hours") }, p.guideShift) { lib.shiftGuide(it) }
         })
         add(Setting("history", "Clear watch history", "", "Recently watched and Continue watching.", "Privacy") { ui.ask(Panel("Clear watch history?", "Recently watched and Continue watching will be emptied. Favourites stay.", listOf(Choice("Cancel") {}, Choice("Clear", danger = true) { lib.clearHistory(); ui.say("Watch history is cleared.") }))) })
@@ -211,8 +208,8 @@ fun SettingsPage() {
         val s = lib.sync
         add(Setting("refresh", if (s != null) s.say else "Refresh lists now", if (p.syncedAt > 0) "Last done ${day(p.syncedAt, lib.now).lowercase().replaceFirstChar { if (day(p.syncedAt, lib.now) in setOf("Today", "Yesterday")) it else it.uppercaseChar() }} at ${clock(p.syncedAt)}" else "", "Happens by itself twice a day.", "Your service") { if (s == null) ui.scope.launch { try { lib.refresh(); ui.say("Everything is up to date.") } catch (e: app.dial.tv.data.ProviderError) { ui.say(e.say) } } })
         add(Setting("account", "Subscription", if (p.expires > 0) "Until ${date(p.expires)}" else "No end date", if (p.connections > 0) "${count(p.connections, "stream")} at a time." else "") { ui.say(if (p.expires > 0) "Your provider says it runs until ${date(p.expires)}." else "Your provider didn't give an end date.") })
-        add(Setting("out", "Sign out", "", "Removes the sign-in, favourites and history from this TV.") { ui.ask(Panel("Sign out?", "The sign-in, favourites, history and lists are removed from this TV. This can't be undone.", listOf(Choice("Cancel") {}, Choice("Sign out", danger = true) { ui.play.stop(); ui.scope.launch { lib.signOut(); ui.go(Tab.HOME) } }))) })
-        add(Setting("about", "Dial ${BuildConfig.VERSION_NAME}", "", "Plays the service you already have. It has no channels of its own.") { ui.say("You're on version ${BuildConfig.VERSION_NAME}.") })
+        add(Setting("out", "Sign out", "", "Removes the sign-in, favourites and history from this ${Device.kind}.") { ui.ask(Panel("Sign out?", "The sign-in, favourites, history and lists are removed from this ${Device.kind}. This can't be undone.", listOf(Choice("Cancel") {}, Choice("Sign out", danger = true) { ui.play.stop(); ui.scope.launch { lib.signOut(); ui.go(Tab.HOME) } }))) })
+        add(Setting("about", "Dial ${Device.version}", "", "Plays the service you already have. It has no channels of its own.") { ui.say("You're on version ${Device.version}.") })
     }
     val focus = remember { FocusRequester() }; var at by remember { mutableStateOf(ui.spot["settings"] ?: "") }; if (all.none { it.id == at }) at = all[0].id; val state = rememberLazyListState()
     LaunchedEffect(refocus) { if (ui.panel == null) { state.show(all.indexOfFirst { it.id == at }); focus.grab() } }

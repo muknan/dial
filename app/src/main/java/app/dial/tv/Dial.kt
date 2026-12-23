@@ -27,6 +27,8 @@ import androidx.media3.ui.SubtitleView
 import app.dial.tv.core.Logos
 import app.dial.tv.core.Places
 import app.dial.tv.core.Topic
+import app.dial.tv.data.AndroidSql
+import app.dial.tv.data.AndroidStore
 import app.dial.tv.data.Db
 import app.dial.tv.data.KeystoreVault
 import app.dial.tv.data.Library
@@ -63,7 +65,7 @@ open class DialApp : Application(), SingletonImageLoader.Factory {
         OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
             .addInterceptor { c -> c.proceed(c.request().newBuilder().header("User-Agent", "Dial/${BuildConfig.VERSION_NAME} (Android TV)").build()) }.build()
     }
-    open val library: Library by lazy { Library(Prefs(this, KeystoreVault), Db(this), http, scope, picturesFrom = "https://api.tvmaze.com/") }
+    open val library: Library by lazy { Library(Prefs(AndroidStore(this), KeystoreVault), Db(AndroidSql(this)), http, scope, picturesFrom = "https://api.tvmaze.com/") }
     override fun onCreate() { super.onCreate(); Logos.source = { assets.open("logos.txt").bufferedReader() } }
     open fun engine(c: Context): Engine = ExoEngine(c, http)
     open fun online(): Boolean {

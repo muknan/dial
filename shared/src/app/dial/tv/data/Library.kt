@@ -1,6 +1,6 @@
 package app.dial.tv.data
 
-import android.util.Log
+import app.dial.tv.device.Journal
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,7 +95,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     val hasShows: Boolean get() = showShelves.isNotEmpty()
 
     /** How long each part of a refresh takes, for the log. */
-    private inline fun <T> timed(what: String, block: () -> T): T { val t = System.nanoTime(); return block().also { Log.i("Dial", "$what took ${(System.nanoTime() - t) / 1_000_000} ms") } }
+    private inline fun <T> timed(what: String, block: () -> T): T { val t = System.nanoTime(); return block().also { Journal.i("$what took ${(System.nanoTime() - t) / 1_000_000} ms") } }
     private suspend fun <T> io(block: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.IO, block)
     private fun write(block: () -> Unit) { scope.launch { io { block() } } }
 
@@ -147,7 +147,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
 
     fun refreshInBackground() {
         retryAt = clock() + HOUR / 2
-        scope.launch { try { refresh() } catch (e: ProviderError) { Log.w("Dial", "Refresh failed: ${e.say}") } }
+        scope.launch { try { refresh() } catch (e: ProviderError) { Journal.w("Refresh failed: ${e.say}") } }
     }
 
     // ---- Signing in ----
@@ -237,7 +237,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
     }
 
     /** Not every provider has movies or shows; that must not stop live TV from working. */
-    private inline fun optional(block: () -> Unit) = try { block() } catch (e: ProviderError) { Log.w("Dial", "Part of the refresh failed: ${e.say}") }
+    private inline fun optional(block: () -> Unit) = try { block() } catch (e: ProviderError) { Journal.w("Part of the refresh failed: ${e.say}") }
 
     private suspend fun refreshLive(x: Xtream) {
         var places = emptyMap<String, Int>()
@@ -267,7 +267,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
         scope.launch {
             refreshing.withLock {
                 sync = Sync("Checking for new events…", .5f)
-                try { refreshLive(x) } catch (e: ProviderError) { Log.w("Dial", "Events: ${e.say}") } finally { sync = null }
+                try { refreshLive(x) } catch (e: ProviderError) { Journal.w("Events: ${e.say}") } finally { sync = null }
             }
         }
     }
@@ -339,7 +339,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
         guideJob?.cancel()
         guideJob = scope.launch {
             readingGuide = prefs.guideAt == 0L
-            try { readGuide() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Dial", "The guide couldn't be read: ${e.message}") } finally { readingGuide = false }
+            try { readGuide() } catch (e: CancellationException) { throw e } catch (e: Exception) { Journal.w("The guide couldn't be read: ${e.message}") } finally { readingGuide = false }
         }
     }
 
@@ -390,7 +390,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
         try {
             val p = x.shortGuide(c.sources[0].streamId, epg(c)).map { it.copy(start = it.start + prefs.guideShift * 60_000L, stop = it.stop + prefs.guideShift * 60_000L) }
             if (p.isNotEmpty()) { io { db.addProgrammes(p) }; loadSchedule() }
-        } catch (e: ProviderError) { Log.d("Dial", "No short guide: ${e.say}") }
+        } catch (e: ProviderError) { Journal.d("No short guide: ${e.say}") }
     }
 
     // ---- The viewer's choices ----
@@ -510,7 +510,7 @@ class Library(val prefs: Prefs, val db: Db, private val http: OkHttpClient, priv
                 val url = if (t.kind == Kind.MOVIE) x.movie(id).backdrop else x.show(id).backdrop
                 // Without a wide picture the provider repeats the poster, which would be cut to a strip.
                 (if (url.substringAfterLast('/') == t.poster.substringAfterLast('/')) "" else url).also { db.saveCover(key, it, clock()) }
-            } catch (e: ProviderError) { Log.d("Dial", "No wide picture: ${e.say}"); "" }
+            } catch (e: ProviderError) { Journal.d("No wide picture: ${e.say}"); "" }
         }
     }
 

@@ -1,8 +1,10 @@
 package app.dial.tv.data
 
-import android.util.Base64
-import android.util.JsonReader
-import android.util.JsonToken
+import app.dial.tv.device.Device
+import java.util.Base64
+import com.google.gson.stream.JsonReader
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonToken
 import app.dial.tv.core.RawChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -82,11 +84,11 @@ class Xtream(private val http: OkHttpClient, val login: Login) {
                 use(r.body.byteStream())
             }
         } catch (e: ProviderError) { throw e
-        } catch (e: UnknownHostException) { throw ProviderError("Couldn't find that server. Check the address and the TV's internet connection.", cause = e)
+        } catch (e: UnknownHostException) { throw ProviderError("Couldn't find that server. Check the address and the ${Device.kind}'s internet connection.", cause = e)
         } catch (e: SocketTimeoutException) { throw ProviderError("Your provider's server took too long to answer. Try again in a few minutes.", cause = e)
         } catch (e: JSONException) { throw ProviderError("That server answered, but not like an Xtream service. Check the address.", cause = e)
         } catch (e: IllegalStateException) { throw ProviderError("Your provider sent something unreadable. Try again in a few minutes.", cause = e)
-        } catch (e: IOException) { throw ProviderError("Couldn't reach your provider. Check the TV's internet connection.", cause = e) }
+        } catch (e: IOException) { throw ProviderError("Couldn't reach your provider. Check the ${Device.kind}'s internet connection.", cause = e) }
     }
 
     private suspend fun text(url: HttpUrl) = open(url) { it.reader().readText() }
@@ -210,7 +212,7 @@ class Xtream(private val http: OkHttpClient, val login: Login) {
     private suspend fun rows(reader: Reader, wanted: Set<String>, each: (Fields) -> Unit) {
         val ctx = kotlin.coroutines.coroutineContext
         JsonReader(reader.buffered(1 shl 16)).use { r ->
-            r.isLenient = true
+            r.strictness = Strictness.LENIENT
             if (r.peek() == JsonToken.BEGIN_OBJECT) { r.skipValue(); return }
             r.beginArray()
             val f = Fields(); var n = 0
@@ -239,5 +241,5 @@ class Xtream(private val http: OkHttpClient, val login: Login) {
     private val yearIn = Regex("(19|20)\\d{2}")
     private fun year(s: String) = if (s.length < 4) 0 else yearIn.find(s)?.value?.toInt() ?: 0
     private fun trailer(s: String) = Regex("[\\w-]{11}").findAll(s).lastOrNull()?.value.orEmpty()
-    private fun plain(s: String) = runCatching { String(Base64.decode(s, Base64.DEFAULT)).takeIf { t -> '\uFFFD' !in t } }.getOrNull()?.trim() ?: s
+    private fun plain(s: String) = runCatching { String(Base64.getMimeDecoder().decode(s)).takeIf { t -> '\uFFFD' !in t } }.getOrNull()?.trim() ?: s
 }

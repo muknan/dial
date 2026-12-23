@@ -1,5 +1,7 @@
 package app.dial.tv
 
+import app.dial.tv.data.AndroidSql
+import app.dial.tv.data.AndroidStore
 import androidx.compose.ui.test.hasText
 import java.net.HttpURLConnection
 import java.net.Socket
@@ -76,7 +78,7 @@ class TourApp : DialApp() {
     val engine = FakeEngine()
     var clock = FakeProvider().now + 20 * 60_000
     var connected = true
-    override val library: Library by lazy { Library(Prefs(this, PlainVault), Db(this), http, scope, clock = { clock }) }
+    override val library: Library by lazy { Library(Prefs(AndroidStore(this), PlainVault), Db(AndroidSql(this)), http, scope, clock = { clock }) }
     override fun engine(c: Context): Engine = engine
     override fun online() = connected
     override fun homeAddress() = "127.0.0.1"

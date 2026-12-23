@@ -1,6 +1,6 @@
 package app.dial.tv.data
 
-import android.util.Xml
+import app.dial.tv.device.newPullParser
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.InputStream
@@ -11,7 +11,7 @@ object Xmltv {
     fun read(input: InputStream, keep: (String) -> Boolean, from: Long, until: Long, shift: Long = 0, each: (Programme) -> Unit) {
         val buffered = BufferedInputStream(input, 1 shl 16)
         buffered.mark(4); val a = buffered.read(); val b = buffered.read(); buffered.reset()
-        val p = Xml.newPullParser()
+        val p = newPullParser()
         p.setInput(if (a == 0x1f && b == 0x8b) GZIPInputStream(buffered, 1 shl 16) else buffered, null)
         while (true) {
             when (p.next()) {

@@ -1,6 +1,7 @@
 package app.dial.tv.ui
 
-import android.util.Log
+import app.dial.tv.device.Device
+import app.dial.tv.device.Journal
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +45,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -113,10 +113,10 @@ private fun SignIn() {
         Column(Modifier.width(270.dp).clip(round).background(Ink.sheet).padding(24.dp)) {
             Txt("Easier on your phone", style = Type.heading)
             val a = address
-            if (a == null) Txt("Connect the TV to your Wi-Fi to sign in from your phone instead.", Modifier.padding(top = 6.dp), Type.small, Ink.soft, lines = 4)
+            if (a == null) Txt("Connect the ${Device.kind} to your Wi-Fi to sign in from your phone instead.", Modifier.padding(top = 6.dp), Type.small, Ink.soft, lines = 4)
             else {
                 Txt("Scan this with your phone on the same Wi-Fi, then paste the details there.", Modifier.padding(top = 6.dp, bottom = 16.dp), Type.small, Ink.soft, lines = 4)
-                val qr = remember(a) { PhoneSetup.qr(a).asImageBitmap() }
+                val qr = remember(a) { PhoneSetup.qr(a) }
                 Image(qr, "Code that opens the sign-in page on your phone", Modifier.size(170.dp).clip(round).align(Alignment.CenterHorizontally))
                 Txt(a.removePrefix("http://"), Modifier.padding(top = 14.dp).align(Alignment.CenterHorizontally), Type.number, Ink.soft)
             }
@@ -166,7 +166,7 @@ fun Countries(first: Boolean, done: () -> Unit) {
         }
         // The countries hardly change: show the ones from last time at once, and read the list again meanwhile so saving is quick.
         val known = if (first) emptyList() else lib.knownCountries()
-        if (known.isNotEmpty()) { show(known); reading = launch { try { lib.countries() } catch (e: ProviderError) { Log.d("Dial", "The countries stay as they were: ${e.say}") } }; return@LaunchedEffect }
+        if (known.isNotEmpty()) { show(known); reading = launch { try { lib.countries() } catch (e: ProviderError) { Journal.d("The countries stay as they were: ${e.say}") } }; return@LaunchedEffect }
         try { show(lib.countries()); go.grab() } catch (e: ProviderError) { problem = e.say; retry.grab() }
     }
     fun save() {

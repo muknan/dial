@@ -1,39 +1,27 @@
 package app.dial.tv.data
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.dial.tv.core.Places
 import app.dial.tv.core.Region
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import kotlin.reflect.KProperty
 
 /** Settings the screens read directly: changing one redraws whatever shows it. */
-class Prefs(context: Context, private val vault: Vault = KeystoreVault) {
-    private val sp: SharedPreferences = context.getSharedPreferences("dial", Context.MODE_PRIVATE)
+class Prefs(private val store: Store, private val vault: Vault) {
     private val all = ArrayList<Saved<*>>()
 
-    private inner class Saved<T>(private val key: String, private val default: T, private val read: (String, T) -> T, private val write: SharedPreferences.Editor.(String, T) -> Unit) {
-        private var state by mutableStateOf(read(key, default))
+    private inner class Saved<T : Any>(private val key: String, private val default: T, read: (String) -> T?) {
+        private var state by mutableStateOf(read(key) ?: default)
         init { all += this }
         operator fun getValue(o: Any?, p: KProperty<*>): T = state
-        operator fun setValue(o: Any?, p: KProperty<*>, v: T) { state = v; sp.edit().apply { write(key, v) }.apply() }
+        operator fun setValue(o: Any?, p: KProperty<*>, v: T) { state = v; store.put(key, v) }
         fun reset() { state = default }
     }
-    private fun bool(k: String, d: Boolean) = Saved(k, d, sp::getBoolean) { a, b -> putBoolean(a, b) }
-    private fun int(k: String, d: Int) = Saved(k, d, sp::getInt) { a, b -> putInt(a, b) }
-    private fun long(k: String) = Saved(k, 0L, sp::getLong) { a, b -> putLong(a, b) }
-    private fun text(k: String, d: String) = Saved(k, d, { a, b -> sp.getString(a, b) ?: b }) { a, b -> putString(a, b) }
+    private fun bool(k: String, d: Boolean) = Saved(k, d, store::bool)
+    private fun int(k: String, d: Int) = Saved(k, d, store::int)
+    private fun long(k: String) = Saved(k, 0L, store::long)
+    private fun text(k: String, d: String) = Saved(k, d, store::text)
 
     private var placesText by text("places", "")
     var places: List<String>
@@ -97,43 +85,23 @@ class Prefs(context: Context, private val vault: Vault = KeystoreVault) {
     var listVersion by int("listVersion", 0)
 
     var login: Login?
-        get() = sp.getString("login", null)?.let(vault::open)?.split('\n')?.takeIf { it.size == 3 }?.let { Login(it[0], it[1], it[2]) }
-        set(v) { sp.edit().apply { if (v == null) remove("login") else putString("login", vault.seal("${v.server}\n${v.user}\n${v.pass}")) }.apply() }
+        get() = store.text("login")?.let(vault::open)?.split('\n')?.takeIf { it.size == 3 }?.let { Login(it[0], it[1], it[2]) }
+        set(v) { store.put("login", v?.let { vault.seal("${it.server}\n${it.user}\n${it.pass}") }) }
 
-    fun clear() { sp.edit().clear().commit(); all.forEach { it.reset() } }
+    fun clear() { store.clear(); all.forEach { it.reset() } }
+}
+
+/** Where settings are kept on this device. A missing one is null; putting null removes it. */
+interface Store {
+    fun bool(k: String): Boolean?
+    fun int(k: String): Int?
+    fun long(k: String): Long?
+    fun text(k: String): String?
+    fun put(k: String, v: Any?)
+    fun clear()
 }
 
 interface Vault {
     fun seal(text: String): String
     fun open(sealed: String): String?
-}
-
-/** Keeps the sign-in encrypted with a key that never leaves this TV's secure storage. */
-object KeystoreVault : Vault {
-    private const val ALIAS = "dial-login"
-    private const val CIPHER = "AES/GCM/NoPadding"
-
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-            generateKey()
-        }
-    }
-
-    override fun seal(text: String): String {
-        val c = Cipher.getInstance(CIPHER).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return Base64.encodeToString(c.iv + c.doFinal(text.toByteArray()), Base64.NO_WRAP)
-    }
-
-    override fun open(sealed: String): String? = try {
-        val b = Base64.decode(sealed, Base64.NO_WRAP)
-        val c = Cipher.getInstance(CIPHER).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
-        String(c.doFinal(b, 12, b.size - 12))
-    } catch (e: Exception) {
-        Log.w("Dial", "The saved sign-in can't be read, so the app will ask again", e)
-        null
-    }
 }

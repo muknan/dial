@@ -1,5 +1,6 @@
 package app.dial.tv.ui
 
+import app.dial.tv.device.Device
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -265,7 +266,7 @@ fun Details(t: Title) {
                             Btn(if (fav) "In My list" else "Add to My list", { lib.toggleFav(t) }, icon = if (fav) Icons2.Star else Icons2.StarOff, on = fav, onFocus = ::on)
                             val trailer = (info?.trailer ?: show?.trailer).orEmpty()
                             if (trailer.isNotEmpty()) Btn("Trailer", { if (!ui.openLink("https://www.youtube.com/watch?v=$trailer")) ui.say("The YouTube app isn't available to play this trailer.") }, icon = Icons2.Trailer, onFocus = ::on)
-                            if (t.kind == Kind.MOVIE && copies.size > 1) Btn("Versions", { ui.ask(Panel("Versions", "The best one for this TV is used unless you pick another.", copies.mapIndexed { n, c -> Choice(facts(Quality.label(c.quality.height).ifEmpty { "Standard" }, if (c.place == Places.ANY) null else Places.named(c.place), CINEMA.takeIf { app.dial.tv.core.Names.filmedInCinema(c.rawName) }), app.dial.tv.core.Names.plain(c.rawName), chosen = n == 0) { ui.playMovie(t, last?.takeIf { !it.done }?.position ?: 0, c.id) } })) }, icon = Icons2.Streams, onFocus = ::on)
+                            if (t.kind == Kind.MOVIE && copies.size > 1) Btn("Versions", { ui.ask(Panel("Versions", "The best one for this ${Device.kind} is used unless you pick another.", copies.mapIndexed { n, c -> Choice(facts(Quality.label(c.quality.height).ifEmpty { "Standard" }, if (c.place == Places.ANY) null else Places.named(c.place), CINEMA.takeIf { app.dial.tv.core.Names.filmedInCinema(c.rawName) }), app.dial.tv.core.Names.plain(c.rawName), chosen = n == 0) { ui.playMovie(t, last?.takeIf { !it.done }?.position ?: 0, c.id) } })) }, icon = Icons2.Streams, onFocus = ::on)
                         }
                     }
                 }
